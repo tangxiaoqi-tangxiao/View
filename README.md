@@ -21,11 +21,39 @@ cargo run --offline -- "E:\图片\photo.png"
 
 也可以不带参数启动，然后点击「打开方式 → 打开图片…」、空状态里的「打开图片」按钮，或把图片 / 文件夹拖进窗口。
 
+## 打包 / 发布
+
+**本地一键打包（Windows）**：
+
+```powershell
+.\package.cmd
+# 或
+powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
+```
+
+`scripts\package.ps1` 会以 Release 模式构建（先尝试 `cargo build --release --locked --offline`，离线失败时自动改为联网构建），把 `target\release\view.exe` 和 `README.md` 打进 `dist\View-v<版本>-windows-x64.zip`，同时生成 `dist\View-v<版本>-windows-x64.zip.sha256` 校验文件并打印 SHA-256。
+
+- 版本号默认取 `Cargo.toml` 的 `[package] version`，可用 `-Version 0.2.0` 覆盖（只影响包名/标签）
+- `-SkipBuild`：不重新编译，直接用已有的 `target\release\view.exe`
+- `-Online`：跳过离线尝试，直接联网构建（CI 使用）
+- `dist/` 已加入 `.gitignore`，打包产物不会进入版本库
+- 发版时记得同步 `Cargo.toml` 和 `assets/app.rc` 里的版本号（exe 的文件属性 VERSIONINFO 来自 `app.rc`）
+
+**GitHub Actions 自动打包**（`.github/workflows/package.yml`）：
+
+- 推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）：在 `windows-latest` 上自动构建 Release、生成 zip 和 `.sha256`，上传为 Actions artifact，并自动创建附带这两个文件的 GitHub Release；
+- 在 Actions 页面手动触发 `workflow_dispatch`（可填版本标签）：只构建并上传 artifact，不创建 Release。
+
 ## 项目结构
 
 ```text
 image-viewer/
+├─ Cargo.toml / Cargo.lock  依赖与锁定版本（resvg、image、gpui-kit）
 ├─ build.rs                 Windows 图标 / VERSIONINFO 资源嵌入（embed-resource）
+├─ package.cmd              本地一键打包入口（调用 scripts\package.ps1）
+├─ scripts/package.ps1      Release 构建 + 生成 dist\View-v<版本>-windows-x64.zip 与 .sha256
+├─ .github/workflows/package.yml  打 v* 标签时自动构建并发布 GitHub Release
+├─ docs/screenshots/        README 效果图
 ├─ assets/                  图标源文件与 icon.ico / icon.png / app.rc
 └─ src/
    ├─ main.rs               程序入口、gpui_kit 初始化、打开主窗口
