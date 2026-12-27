@@ -45,6 +45,24 @@ impl Render for Viewer {
         // canvas runs underneath them: the windowed zoom / long-strip overlay
         // (floating frosted bars) and fullscreen (canvas always full-window).
         self.canvas_under_bars = overlay || fullscreen;
+        // Scrollbar track insets: the windowed overlay tools are always on
+        // screen, so reserve them; in fullscreen the bars only exist while
+        // revealed by hovering an edge — otherwise the auto-hiding scrollbar
+        // runs nearly edge to edge. The solid-bar windowed layout already has
+        // the canvas between the bars and needs no inset.
+        let (bar_inset_top, bar_inset_bottom) = if fullscreen {
+            if fs_bars {
+                (TOP_H, BOTTOM_H)
+            } else {
+                (0.0, 0.0)
+            }
+        } else if self.canvas_under_bars {
+            (TOP_H, BOTTOM_H)
+        } else {
+            (0.0, 0.0)
+        };
+        self.strip_bar_inset_top = bar_inset_top;
+        self.strip_bar_inset_bottom = bar_inset_bottom;
         let ch = if overlay || fullscreen {
             vh.max(1.0)
         } else {
@@ -87,6 +105,7 @@ impl Render for Viewer {
         }
         if self.strip_mode {
             self.advance_strip_scroll(window);
+            self.advance_strip_bar(window);
         }
 
         // Frosted-glass toolbar backdrop: draw tiny blurred copies of whatever
@@ -214,6 +233,7 @@ impl Render for Viewer {
             .font_family(".SystemUIFont")
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_move(cx.listener(Self::on_root_mouse_move))
+            .on_mouse_exit(cx.listener(Self::on_root_mouse_exit))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if let Some(path) = paths.paths().first().cloned() {
                     this.open_dropped(path, cx);

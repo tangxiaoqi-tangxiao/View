@@ -42,9 +42,20 @@ pub(crate) const STRIP_EXTRA_ENTRIES: usize = 8;
 /// Strip page decodes are rounded up to this pixel width step, so resizing the
 /// window does not trigger a decode on every frame.
 pub(crate) const STRIP_TARGET_BUCKET: u32 = 256;
-/// Height of the scrollbar hot zone on the right edge of the strip canvas.
-pub(crate) const STRIP_BAR_HIT_W: f32 = 18.0;
-pub(crate) const STRIP_BAR_MARGIN: f32 = 6.0;
+/// Width of the scrollbar hot zone on the right edge of the strip canvas.
+pub(crate) const STRIP_BAR_HIT_W: f32 = 24.0;
+/// Distance between the scrollbar and the top / bottom edges of its track.
+pub(crate) const STRIP_BAR_MARGIN: f32 = 4.0;
+/// Overlay scrollbar pill: resting / hovered-dragged width and right offset.
+pub(crate) const STRIP_BAR_W: f32 = 6.0;
+pub(crate) const STRIP_BAR_W_HOVER: f32 = 8.0;
+pub(crate) const STRIP_BAR_RIGHT: f32 = 3.0;
+/// The overlay scrollbar stays fully visible for this long after the last
+/// scroll / drag activity, then fades out completely.
+pub(crate) const STRIP_BAR_IDLE_DELAY: f32 = 1.2;
+/// Exponential fade-in / fade-out time constants of the overlay scrollbar.
+pub(crate) const STRIP_BAR_FADE_IN: f32 = 0.045;
+pub(crate) const STRIP_BAR_FADE_OUT: f32 = 0.09;
 /// Exponential ease-out time constant for smooth wheel / keyboard scrolling.
 pub(crate) const STRIP_SCROLL_TIME_CONSTANT: f32 = 0.075;
 /// How far a flick keeps coasting after the pointer is released.

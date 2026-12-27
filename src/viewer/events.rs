@@ -188,6 +188,8 @@ impl Viewer {
             let (lx, ly) = self.canvas_local(ev.position);
             if self.strip_max_scroll() > 0.0 && lx >= self.canvas_w - STRIP_BAR_HIT_W {
                 self.strip_bar_drag = true;
+                self.strip_bar_hover = true;
+                self.touch_strip_bar();
                 self.strip_drag = None;
                 self.scroll_from_stripbar_y(ly, cx);
             } else {
@@ -226,17 +228,49 @@ impl Viewer {
             return;
         }
         if window.is_fullscreen() {
+            // Dragging the scrollbar keeps the toolbar state frozen so the
+            // track cannot jump under the pointer.
+            if self.strip_mode && self.strip_bar_drag {
+                return;
+            }
             let vh = f32::from(window.viewport_size().height);
             let y = f32::from(ev.position.y);
-            // Either edge reveals both toolbars together; the middle hides
-            // both again.
-            let show = y <= TOP_H || y >= vh - BOTTOM_H;
+            let x = f32::from(ev.position.x);
+            // The right-edge scrollbar hot zone takes precedence over the
+            // toolbar reveal zones: grabbing the thumb near the top / bottom
+            // edge must not summon a toolbar over it.
+            let scrollbar_zone = self.strip_mode
+                && self.strip_max_scroll() > 0.0
+                && x >= self.canvas_w - STRIP_BAR_HIT_W
+                && x <= self.canvas_w + 1.0;
+            let show = if scrollbar_zone {
+                self.fs_bars
+            } else {
+                // Either edge reveals both toolbars together; the middle hides
+                // both again.
+                y <= TOP_H || y >= vh - BOTTOM_H
+            };
             if show != self.fs_bars {
                 self.fs_bars = show;
                 cx.notify();
             }
         } else if self.fs_bars {
             self.fs_bars = false;
+            cx.notify();
+        }
+    }
+
+    /// The pointer left the window: drop the scrollbar hover so the bar can
+    /// fade out instead of staying pinned by a stale hover state.
+    pub(super) fn on_root_mouse_exit(
+        &mut self,
+        _ev: &MouseExitEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.strip_bar_hover = false;
+        if self.strip_mode {
+            self.touch_strip_bar();
             cx.notify();
         }
     }
@@ -255,6 +289,26 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         if self.strip_mode {
+            // Hovering the right-edge hot zone reveals and widens the overlay
+            // scrollbar; leaving it lets the bar fade after the idle delay.
+            // Only the actual track range counts, so the right end of a
+            // floating toolbar does not keep the bar visible underneath it.
+            let (lx, ly) = self.canvas_local(ev.position);
+            let (track_top, track_h) = strip_bar_track(
+                self.canvas_h.max(1.0),
+                self.strip_bar_inset_top,
+                self.strip_bar_inset_bottom,
+            );
+            let hover = self.strip_max_scroll() > 0.0
+                && lx >= self.canvas_w - STRIP_BAR_HIT_W
+                && lx <= self.canvas_w + 1.0
+                && ly >= track_top - 2.0
+                && ly <= track_top + track_h + 2.0;
+            if hover != self.strip_bar_hover {
+                self.strip_bar_hover = hover;
+                self.touch_strip_bar();
+                cx.notify();
+            }
             if ev.pressed_button != Some(MouseButton::Left) {
                 self.strip_drag = None;
                 self.strip_bar_drag = false;

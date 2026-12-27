@@ -254,8 +254,33 @@ impl Viewer {
         }
 
         let total = self.strip_total_h;
-        if total > height + 0.5 {
-            let (track_top, track_h) = strip_bar_track(height, self.canvas_under_bars);
+        let bar_alpha = self.strip_bar_alpha;
+        if total > height + 0.5 && bar_alpha > 0.01 {
+            let (track_top, track_h) = strip_bar_track(
+                height,
+                self.strip_bar_inset_top,
+                self.strip_bar_inset_bottom,
+            );
+            let hovered = self.strip_bar_hover || self.strip_bar_drag;
+            let bar_w = if hovered {
+                STRIP_BAR_W_HOVER
+            } else {
+                STRIP_BAR_W
+            };
+            // No permanent track: a very faint one appears only while the
+            // pointer is on the scrollbar (or while dragging).
+            if hovered {
+                view = view.child(
+                    div()
+                        .absolute()
+                        .right(px(STRIP_BAR_RIGHT + (STRIP_BAR_W_HOVER - 4.0) * 0.5))
+                        .top(px(track_top))
+                        .w(px(4.0))
+                        .h(px(track_h))
+                        .rounded(px(2.0))
+                        .bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.08 * bar_alpha)),
+                );
+            }
             let thumb_h = (height / total * track_h).clamp(28.0, track_h);
             let max_scroll = self.strip_max_scroll();
             let thumb_y = if max_scroll > 0.0 {
@@ -263,15 +288,22 @@ impl Viewer {
             } else {
                 0.0
             };
+            // Translucent white pill: 6px at rest, 8px and brighter when
+            // hovered or dragged, fully transparent once faded out.
             view = view.child(
                 div()
                     .absolute()
-                    .right(px(3.))
+                    .right(px(STRIP_BAR_RIGHT))
                     .top(px(track_top + thumb_y))
-                    .w(px(7.))
+                    .w(px(bar_w))
                     .h(px(thumb_h))
-                    .rounded(px(3.5))
-                    .bg(rgb(0x5A5958)),
+                    .rounded(px(bar_w * 0.5))
+                    .bg(gpui_kit::hsla(
+                        0.0,
+                        0.0,
+                        1.0,
+                        if hovered { 0.62 } else { 0.30 } * bar_alpha,
+                    )),
             );
         }
 

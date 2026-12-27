@@ -6,9 +6,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext, Bounds, ClickEvent, ClipboardItem, Context, DispatchPhase,
     ExternalPaths, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, PinchEvent, Pixels, Point, Render, RenderImage,
-    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea,
-    canvas, div, img, px, rgb,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, ParentElement, PinchEvent, Pixels, Point,
+    Render, RenderImage, ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Window,
+    WindowControlArea, canvas, div, img, px, rgb,
 };
 use std::{
     cell::Cell,
@@ -82,6 +82,20 @@ pub(crate) struct Viewer {
     /// Active content drag: (pointer start, start scroll, start horizontal pan).
     strip_drag: Option<(Point<Pixels>, f32, f32)>,
     strip_bar_drag: bool,
+    /// Overlay scrollbar visibility (0 = completely hidden, 1 = fully shown),
+    /// animated per frame toward 1 while hovered / dragged / recently scrolled
+    /// and back to 0 after the idle delay.
+    strip_bar_alpha: f32,
+    /// Timestamp of the last scroll / drag / hover activity on the scrollbar.
+    strip_bar_last_activity: Option<std::time::Instant>,
+    /// Pointer is inside the right-edge scrollbar hot zone.
+    strip_bar_hover: bool,
+    /// Timestamp of the previous scrollbar fade frame.
+    strip_bar_last_tick: Option<std::time::Instant>,
+    /// Canvas-local top / bottom insets of the scrollbar track, refreshed each
+    /// render: set only when a toolbar actually covers that edge.
+    strip_bar_inset_top: f32,
+    strip_bar_inset_bottom: f32,
     strip_drag_velocity: f32,
     strip_drag_last: Option<(std::time::Instant, f32)>,
     strip_tiles: HashMap<PathBuf, StripEntry>,
@@ -144,6 +158,12 @@ impl Viewer {
             strip_last_tick: None,
             strip_drag: None,
             strip_bar_drag: false,
+            strip_bar_alpha: 0.0,
+            strip_bar_last_activity: None,
+            strip_bar_hover: false,
+            strip_bar_last_tick: None,
+            strip_bar_inset_top: 0.0,
+            strip_bar_inset_bottom: 0.0,
             strip_drag_velocity: 0.0,
             strip_drag_last: None,
             strip_tiles: HashMap::new(),

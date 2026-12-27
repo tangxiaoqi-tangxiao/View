@@ -1,11 +1,11 @@
 use crate::geometry::{
-    anchored_pan, ease_scroll_toward, min_user_zoom, strip_bar_track, strip_fit_zoom,
-    strip_index_for, strip_prefix_offsets,
+    anchored_pan, ease_scroll_toward, ease_strip_bar_alpha, min_user_zoom, strip_bar_target,
+    strip_bar_track, strip_fit_zoom, strip_index_for, strip_prefix_offsets,
 };
 use crate::imaging::{
     decode_static_oriented, decode_strip_tiles, decode_svg, read_oriented_dimensions,
 };
-use crate::theme::{BOTTOM_H, STRIP_BAR_MARGIN, TOP_H};
+use crate::theme::{BOTTOM_H, STRIP_BAR_IDLE_DELAY, STRIP_BAR_MARGIN, TOP_H};
 
 /// Screen position of an image point (relative to the image centre) for a
 /// canvas centre `center`, pan offset and zoom.
@@ -157,33 +157,58 @@ fn narrow_original_is_not_upscaled_in_strip_tiles() {
 }
 
 #[test]
-fn strip_scrollbar_track_stays_clear_of_overlay_toolbars() {
+fn strip_scrollbar_track_and_overlay_visibility() {
     // Solid bars / open thumbnail strip: the canvas sits between the bars,
     // so the track spans the whole canvas with a small margin.
-    let (top, height) = strip_bar_track(686.0, false);
+    let (top, height) = strip_bar_track(686.0, 0.0, 0.0);
     assert_eq!(top, STRIP_BAR_MARGIN);
     assert_eq!(top + height, 686.0 - STRIP_BAR_MARGIN);
 
-    // Windowed overlay (zoomed / long-strip with floating bars): canvas
-    // fills the window, so the track starts below the top bar and ends
-    // above the bottom bar.
-    let (top, height) = strip_bar_track(780.0, true);
+    // Windowed overlay (floating frosted bars always visible) and fullscreen
+    // while the hover-revealed bars are shown: reserve both toolbar heights.
+    let (top, height) = strip_bar_track(780.0, TOP_H, BOTTOM_H);
     assert_eq!(top, TOP_H + STRIP_BAR_MARGIN);
     assert_eq!(top + height, 780.0 - BOTTOM_H - STRIP_BAR_MARGIN);
     assert!(top >= TOP_H);
     assert!(top + height <= 780.0 - BOTTOM_H);
 
-    // Fullscreen: same insets, so neither floating toolbar can cover the
-    // thumb even when it is at the very top or bottom.
-    let (top, height) = strip_bar_track(1440.0, true);
-    assert_eq!(top, TOP_H + STRIP_BAR_MARGIN);
-    assert_eq!(top + height, 1440.0 - BOTTOM_H - STRIP_BAR_MARGIN);
+    // Fullscreen with the toolbars hidden: the track runs nearly edge to
+    // edge instead of floating with a 48px / 46px gap.
+    let (top, height) = strip_bar_track(1440.0, 0.0, 0.0);
+    assert_eq!(top, STRIP_BAR_MARGIN);
+    assert_eq!(top + height, 1440.0 - STRIP_BAR_MARGIN);
+    assert!(top < TOP_H);
+    assert!(top + height > 1440.0 - BOTTOM_H);
 
     // Tiny canvases never produce a negative track.
-    let (_, height) = strip_bar_track(10.0, true);
+    let (_, height) = strip_bar_track(10.0, TOP_H, BOTTOM_H);
     assert!(height >= 1.0);
-    let (_, height) = strip_bar_track(10.0, false);
-    assert!(height >= 1.0);
+
+    // Overlay scrollbar visibility: pinned while hovered / dragged or within
+    // the idle delay after scrolling, then completely hidden.
+    assert_eq!(strip_bar_target(true, None), 1.0);
+    assert_eq!(strip_bar_target(false, Some(0.0)), 1.0);
+    assert_eq!(
+        strip_bar_target(false, Some(STRIP_BAR_IDLE_DELAY * 0.5)),
+        1.0
+    );
+    assert_eq!(
+        strip_bar_target(false, Some(STRIP_BAR_IDLE_DELAY + 0.01)),
+        0.0
+    );
+    assert_eq!(strip_bar_target(false, None), 0.0);
+
+    // Fade eases toward the target and snaps exactly to it (fully hidden).
+    let mut alpha = 0.0f32;
+    for _ in 0..120 {
+        alpha = ease_strip_bar_alpha(alpha, 1.0, 1.0 / 60.0);
+    }
+    assert_eq!(alpha, 1.0);
+    let mut alpha = 1.0f32;
+    for _ in 0..180 {
+        alpha = ease_strip_bar_alpha(alpha, 0.0, 1.0 / 60.0);
+    }
+    assert_eq!(alpha, 0.0);
 }
 
 #[test]

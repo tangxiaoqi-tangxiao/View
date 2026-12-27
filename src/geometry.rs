@@ -1,5 +1,6 @@
 use crate::theme::{
-    BOTTOM_H, MIN_USER_ZOOM, MIN_ZOOM, STRIP_BAR_MARGIN, STRIP_SCROLL_TIME_CONSTANT, TOP_H,
+    MIN_USER_ZOOM, MIN_ZOOM, STRIP_BAR_FADE_IN, STRIP_BAR_FADE_OUT, STRIP_BAR_IDLE_DELAY,
+    STRIP_BAR_MARGIN, STRIP_SCROLL_TIME_CONSTANT,
 };
 
 /// Fit-width zoom of long-strip reading: the canvas width divided by the
@@ -61,21 +62,46 @@ pub(crate) fn strip_prefix_offsets(
 
 /// Top (canvas-local y) and height of the long-strip scrollbar track.
 ///
-/// When the canvas does not run underneath the toolbars (solid bars / open
-/// thumbnail strip), the track spans the whole canvas. When it does — the
-/// windowed zoom / long-strip overlay with floating frosted bars, and
-/// fullscreen (where the bars are revealed from the top / bottom edges) — the
-/// track is inset by `TOP_H` and `BOTTOM_H` so neither toolbar can cover the
-/// thumb and grabbing it never triggers the edge-reveal zones.
-pub(crate) fn strip_bar_track(canvas_h: f32, under_bars: bool) -> (f32, f32) {
-    let (top_inset, bottom_inset) = if under_bars {
-        (TOP_H, BOTTOM_H)
-    } else {
-        (0.0, 0.0)
-    };
+/// `top_inset` / `bottom_inset` reserve space for toolbars that are currently
+/// covering the canvas: the always-visible frosted bars of the windowed
+/// overlay layout use `TOP_H` / `BOTTOM_H`, fullscreen only reserves them
+/// while the hover-revealed bars are actually shown (otherwise the track runs
+/// nearly edge to edge), and the solid-bar layout / open thumbnail strip
+/// needs no inset because the canvas already sits between the bars.
+pub(crate) fn strip_bar_track(canvas_h: f32, top_inset: f32, bottom_inset: f32) -> (f32, f32) {
     let top = top_inset + STRIP_BAR_MARGIN;
     let height = (canvas_h - top_inset - bottom_inset - STRIP_BAR_MARGIN * 2.0).max(1.0);
     (top, height)
+}
+
+/// Target opacity of the overlay scrollbar: 1 while hovered, dragged or
+/// within `STRIP_BAR_IDLE_DELAY` seconds of the last scroll activity, else 0
+/// (completely hidden).
+pub(crate) fn strip_bar_target(hovered_or_dragging: bool, idle_secs: Option<f32>) -> f32 {
+    if hovered_or_dragging || idle_secs.is_some_and(|idle| idle < STRIP_BAR_IDLE_DELAY) {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// Advance the scrollbar fade by one frame: exponential ease toward `target`,
+/// snapping to the target once close enough. Returns the new opacity.
+pub(crate) fn ease_strip_bar_alpha(current: f32, target: f32, dt: f32) -> f32 {
+    if (current - target).abs() < 0.0005 {
+        return target;
+    }
+    let tau = if target > current {
+        STRIP_BAR_FADE_IN
+    } else {
+        STRIP_BAR_FADE_OUT
+    };
+    let next = current + (target - current) * (1.0 - (-dt.clamp(0.0, 0.1) / tau).exp());
+    if (next - target).abs() < 0.004 {
+        target
+    } else {
+        next
+    }
 }
 
 /// Index of the page containing the strip coordinate `y`.

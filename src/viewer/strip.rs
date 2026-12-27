@@ -29,6 +29,10 @@ impl Viewer {
         self.strip_open = false;
         self.strip_zoom = None;
         self.strip_pan_x = 0.0;
+        self.strip_bar_alpha = 0.0;
+        self.strip_bar_last_activity = None;
+        self.strip_bar_hover = false;
+        self.strip_bar_last_tick = None;
         self.zoom = None;
         self.pan_x = 0.0;
         self.pan_y = 0.0;
@@ -69,6 +73,10 @@ impl Viewer {
         self.strip_scroll_target = 0.0;
         self.strip_zoom = None;
         self.strip_pan_x = 0.0;
+        self.strip_bar_alpha = 0.0;
+        self.strip_bar_last_activity = None;
+        self.strip_bar_hover = false;
+        self.strip_bar_last_tick = None;
         self.strip_last_tick = None;
         self.strip_total_h = 0.0;
         self.strip_layout_w = 0.0;
@@ -215,6 +223,7 @@ impl Viewer {
         if self.strip_dims_ready {
             self.rebuild_strip_layout(false);
         }
+        self.touch_strip_bar();
         cx.notify();
     }
 
@@ -232,6 +241,7 @@ impl Viewer {
         self.strip_pan_x += delta;
         self.clamp_strip_pan();
         if (self.strip_pan_x - before).abs() > 0.001 {
+            self.touch_strip_bar();
             cx.notify();
         }
     }
@@ -338,6 +348,7 @@ impl Viewer {
         self.strip_scroll = clamped;
         self.strip_scroll_target = clamped;
         self.strip_last_tick = None;
+        self.touch_strip_bar();
         cx.notify();
     }
 
@@ -349,6 +360,7 @@ impl Viewer {
             // A tiny head start so the very first frame already shows motion.
             self.strip_last_tick = Some(std::time::Instant::now() - Duration::from_millis(8));
         }
+        self.touch_strip_bar();
     }
 
     /// Smoothly scroll by `delta` pixels, like a browser wheel / keyboard step.
@@ -403,6 +415,8 @@ impl Viewer {
             .unwrap_or(1.0 / 60.0);
         self.strip_last_tick = Some(now);
         self.strip_scroll = ease_scroll_toward(self.strip_scroll, target, dt).clamp(0.0, max);
+        // Keep the scrollbar visible while the content is still gliding.
+        self.touch_strip_bar();
         window.request_animation_frame();
     }
 
@@ -410,6 +424,7 @@ impl Viewer {
     /// way a touch-scrolled web page does.
     pub(super) fn end_strip_drag(&mut self, cx: &mut Context<Self>) {
         self.strip_bar_drag = false;
+        self.touch_strip_bar();
         if self.strip_drag.take().is_none() {
             return;
         }
@@ -432,7 +447,11 @@ impl Viewer {
 
     pub(super) fn scroll_from_stripbar_y(&mut self, y: f32, cx: &mut Context<Self>) {
         let canvas_h = self.canvas_h.max(1.0);
-        let (track_top, track_h) = strip_bar_track(canvas_h, self.canvas_under_bars);
+        let (track_top, track_h) = strip_bar_track(
+            canvas_h,
+            self.strip_bar_inset_top,
+            self.strip_bar_inset_bottom,
+        );
         let max_scroll = self.strip_max_scroll();
         if max_scroll <= 0.0 || self.strip_total_h <= 0.0 {
             return;
@@ -441,6 +460,46 @@ impl Viewer {
         let travel = (track_h - thumb_h).max(1.0);
         let ratio = ((y - track_top - thumb_h / 2.0) / travel).clamp(0.0, 1.0);
         self.set_strip_scroll(ratio * max_scroll, cx);
+    }
+
+    /// Mark recent activity on the long strip so the overlay scrollbar fades
+    /// in and stays fully visible for `STRIP_BAR_IDLE_DELAY` seconds.
+    pub(super) fn touch_strip_bar(&mut self) {
+        self.strip_bar_last_activity = Some(std::time::Instant::now());
+    }
+
+    /// Advance the overlay scrollbar fade by one frame (called from `render`
+    /// before building the element tree). The bar is fully shown while hovered
+    /// / dragged or within the idle delay after the last scroll activity, then
+    /// fades out completely to 0; animation frames are requested only while
+    /// the opacity is changing or the idle delay is still pending.
+    pub(super) fn advance_strip_bar(&mut self, window: &mut Window) {
+        if !self.strip_mode {
+            self.strip_bar_alpha = 0.0;
+            self.strip_bar_last_tick = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        let idle_secs = self
+            .strip_bar_last_activity
+            .map(|time| now.saturating_duration_since(time).as_secs_f32());
+        let pinned = self.strip_bar_hover || self.strip_bar_drag;
+        let target = strip_bar_target(pinned, idle_secs);
+        let waiting_idle = target > 0.5 && !pinned;
+        let dt = self
+            .strip_bar_last_tick
+            .map(|last| now.saturating_duration_since(last).as_secs_f32())
+            .unwrap_or(1.0 / 60.0)
+            .clamp(0.0, 0.1);
+        let next = ease_strip_bar_alpha(self.strip_bar_alpha, target, dt);
+        let fading = (next - target).abs() > 0.0005;
+        self.strip_bar_alpha = next;
+        if fading || waiting_idle {
+            self.strip_bar_last_tick = Some(now);
+            window.request_animation_frame();
+        } else {
+            self.strip_bar_last_tick = None;
+        }
     }
 
     pub(super) fn ensure_strip_tiles(&mut self, path: &Path, bucket: u32, cx: &mut Context<Self>) {
@@ -569,6 +628,10 @@ impl Viewer {
         self.strip_scroll_target = 0.0;
         self.strip_zoom = None;
         self.strip_pan_x = 0.0;
+        self.strip_bar_alpha = 0.0;
+        self.strip_bar_last_activity = None;
+        self.strip_bar_hover = false;
+        self.strip_bar_last_tick = None;
         self.strip_last_tick = None;
         self.strip_drag = None;
         self.strip_bar_drag = false;
