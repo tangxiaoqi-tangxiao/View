@@ -2,6 +2,15 @@
 
 **View** 是一个用 Rust + GPUI + GPUI Kit 实现的桌面图片与长条漫画查看软件，界面参照 Windows 11「照片」深色布局。
 
+## 效果图
+
+| | |
+| --- | --- |
+| ![常规看图](docs/screenshots/01-main.png) 常规看图：适应窗口（74%），实心工具栏 | ![放大后的磨砂透明工具栏](docs/screenshots/02-frosted-zoom.png) 放大后（144%）顶栏 / 底栏变为悬浮磨砂玻璃，图片延伸到栏下 |
+| ![缩放下拉菜单](docs/screenshots/03-zoom-menu.png) 缩放下拉菜单：适应窗口 + 25%–800%，与长条模式统一 | ![底部缩略图条](docs/screenshots/04-thumbnails.png) 底部缩略图条（整个文件夹懒加载缩略图） |
+| ![长条阅读](docs/screenshots/05-long-strip.png) 长条阅读：当前文件夹连成一条，适合画布宽度（64%） | ![长条阅读缩小总览](docs/screenshots/06-long-strip-overview.png) 长条阅读可缩小到 10%，页面变窄居中、一眼看到多张 |
+| ![全屏工具栏](docs/screenshots/07-fullscreen.png) 全屏：鼠标移到顶部或底部边缘，顶栏与底栏以磨砂效果一起滑出（右上角退出全屏） | |
+
 ## 运行
 
 ```powershell
