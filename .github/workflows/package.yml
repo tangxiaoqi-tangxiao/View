@@ -21,8 +21,15 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      # actions/checkout 目前还不支持 SHA-256 对象格式的仓库（actions/checkout#1843），
+      # 所以直接下载当前提交的源码归档并解压到工作目录。
+      - name: Checkout (source archive)
+        run: |
+          $url = "${{ github.server_url }}/${{ github.repository }}/archive/${{ github.sha }}.tar.gz"
+          $tarball = Join-Path $env:RUNNER_TEMP 'source.tar.gz'
+          Invoke-WebRequest -Uri $url -OutFile $tarball
+          tar -xzf $tarball -C . --strip-components=1
+          Get-ChildItem | Select-Object -First 12 Name
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
