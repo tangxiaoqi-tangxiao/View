@@ -65,4 +65,6 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $zip = "${{ steps.package.outputs.zip }}"
-          gh release create $tag $zip "$zip.sha256" --title "View $tag" --generate-notes
+          # The workspace is a source archive without .git, so tell gh which
+          # repository to use explicitly instead of relying on git remotes.
+          gh release create $tag $zip "$zip.sha256" --repo "${{ github.repository }}" --title "View $tag" --generate-notes
