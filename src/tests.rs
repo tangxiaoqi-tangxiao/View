@@ -1,0 +1,300 @@
+use crate::geometry::{
+    anchored_pan, ease_scroll_toward, min_user_zoom, strip_bar_track, strip_fit_zoom,
+    strip_index_for, strip_prefix_offsets,
+};
+use crate::imaging::{
+    decode_static_oriented, decode_strip_tiles, decode_svg, read_oriented_dimensions,
+};
+use crate::theme::{BOTTOM_H, STRIP_BAR_MARGIN, TOP_H};
+
+/// Screen position of an image point (relative to the image centre) for a
+/// canvas centre `center`, pan offset and zoom.
+fn screen_pos(center: f32, pan: f32, point: f32, zoom: f32) -> f32 {
+    center + pan + point * zoom
+}
+
+#[test]
+fn anchored_zoom_keeps_point_under_cursor_fixed() {
+    let (center_x, center_y) = (500.0f32, 300.0f32);
+    let (old_zoom, new_zoom) = (0.5f32, 1.0f32);
+    let ratio = new_zoom / old_zoom;
+    let cursor = (700.0f32, 150.0f32);
+    let (pan_x, pan_y) = (0.0f32, 0.0f32);
+
+    // Offset of the cursor from the canvas centre.
+    let dx = cursor.0 - center_x;
+    let dy = cursor.1 - center_y;
+
+    // Image-space point under the cursor before the zoom.
+    let point_x = (dx - pan_x) / old_zoom;
+    let point_y = (dy - pan_y) / old_zoom;
+
+    // Pan after a cursor-anchored zoom.
+    let new_pan_x = anchored_pan(pan_x, dx, ratio);
+    let new_pan_y = anchored_pan(pan_y, dy, ratio);
+
+    // The same image point must land back under the cursor.
+    let after_x = screen_pos(center_x, new_pan_x, point_x, new_zoom);
+    let after_y = screen_pos(center_y, new_pan_y, point_y, new_zoom);
+    assert!((after_x - cursor.0).abs() < 1e-3);
+    assert!((after_y - cursor.1).abs() < 1e-3);
+}
+
+#[test]
+fn anchored_zoom_out_restores_previous_pan() {
+    let pan = 37.0f32;
+    let delta = -120.5f32;
+    let zoomed_in = anchored_pan(pan, delta, 1.5);
+    let zoomed_out = anchored_pan(zoomed_in, delta, 1.0 / 1.5);
+    assert!((zoomed_out - pan).abs() < 1e-3);
+}
+
+#[test]
+fn centre_anchor_behaves_like_plain_pan_scaling() {
+    // An anchor at the canvas centre has delta 0: pan' = pan * ratio.
+    assert!((anchored_pan(20.0, 0.0, 1.25) - 25.0).abs() < 1e-4);
+}
+
+#[test]
+fn smooth_scroll_eases_to_target_without_overshooting() {
+    let mut current = 0.0f32;
+    let target = 600.0f32;
+    let mut previous = current;
+    let mut frames = 0;
+    while (target - current).abs() > 0.35 && frames < 240 {
+        current = ease_scroll_toward(current, target, 1.0 / 60.0);
+        assert!(
+            current >= previous,
+            "scroll must move monotonically to target"
+        );
+        assert!(current <= target, "scroll must not overshoot the target");
+        previous = current;
+        frames += 1;
+    }
+    // At 60fps a 600px wheel scroll settles in roughly half a second; the
+    // visible motion is essentially done after the first few frames.
+    assert!(frames < 45, "took {frames} frames to settle");
+    assert!((current - target).abs() <= 0.35);
+    assert!(ease_scroll_toward(100.0, 100.0, 0.016) == 100.0);
+}
+
+#[test]
+fn strip_offsets_include_gaps_between_width_fitted_pages() {
+    let dims = vec![
+        Some((800, 1200)),
+        Some((1600, 900)),
+        None,
+        Some((800, 5000)),
+    ];
+    let (offsets, total) = strip_prefix_offsets(&dims, 4, 800.0, 8.0);
+    // Heights at 800px wide: 1200, 450, 160 (placeholder), 5000; gap 8.
+    assert_eq!(offsets.len(), 5);
+    assert!((offsets[0] - 0.0).abs() < 1e-3);
+    assert!((offsets[1] - 1208.0).abs() < 1e-3);
+    assert!((offsets[2] - 1666.0).abs() < 1e-3);
+    assert!((offsets[3] - 1834.0).abs() < 1e-3);
+    assert!((offsets[4] - 6842.0).abs() < 1e-3);
+    // Content height excludes the trailing gap after the last page.
+    assert!((total - 6834.0).abs() < 1e-3);
+}
+
+#[test]
+fn strip_index_tracks_page_under_strip_coordinate() {
+    let dims = vec![Some((800, 1200)), Some((1600, 900)), Some((800, 5000))];
+    let (offsets, total) = strip_prefix_offsets(&dims, 3, 800.0, 8.0);
+    // Page tops: 0, 1208, 1666; content height 6666.
+    assert_eq!(strip_index_for(&offsets, total, 3, -50.0), 0);
+    assert_eq!(strip_index_for(&offsets, total, 3, 0.0), 0);
+    assert_eq!(strip_index_for(&offsets, total, 3, 1200.0), 0);
+    assert_eq!(strip_index_for(&offsets, total, 3, 1208.0), 1);
+    assert_eq!(strip_index_for(&offsets, total, 3, 1660.0), 1);
+    assert_eq!(strip_index_for(&offsets, total, 3, 1666.0), 2);
+    assert_eq!(strip_index_for(&offsets, total, 3, 99999.0), 2);
+}
+
+#[test]
+fn tall_image_is_sliced_into_tiles_and_resized() {
+    // 400 x 5000 original; requesting 200px wide gives 200 x 2500, which
+    // is split into three tiles of at most 1024 rows (1024 + 1024 + 452).
+    let path = std::env::temp_dir().join(format!("kettu-strip-test-{}.png", std::process::id()));
+    let img = image::RgbaImage::from_pixel(400, 5000, image::Rgba([0x10, 0x20, 0x30, 0xFF]));
+    img.save(&path).unwrap();
+    let decoded = decode_strip_tiles(&path, 200).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(decoded.decoded_w, 200);
+    let tiles = decoded.tiles;
+    assert_eq!(tiles.len(), 3);
+    let sizes: Vec<(i32, i32)> = tiles
+        .iter()
+        .map(|tile| {
+            let size = tile.size(0);
+            (size.width.0, size.height.0)
+        })
+        .collect();
+    // A tiny blurred copy is produced in the same job for frosted toolbars.
+    let blur = decoded.blur.expect("strip blur proxy");
+    let blur_size = blur.size(0);
+    assert!(blur_size.width.0 <= 48 && blur_size.height.0 <= 48);
+    assert_eq!(sizes, vec![(200, 1024), (200, 1024), (200, 452)]);
+    // GPUI expects BGRA; source RGBA (0x10, 0x20, 0x30, 0xFF) becomes
+    // [0x30, 0x20, 0x10, 0xFF] in every tile.
+    for tile in &tiles {
+        let bytes = tile.as_bytes(0).unwrap();
+        assert_eq!(&bytes[0..4], &[0x30, 0x20, 0x10, 0xFF]);
+    }
+}
+
+#[test]
+fn narrow_original_is_not_upscaled_in_strip_tiles() {
+    let path = std::env::temp_dir().join(format!("kettu-strip-narrow-{}.png", std::process::id()));
+    let img = image::RgbaImage::from_pixel(120, 600, image::Rgba([10, 20, 30, 255]));
+    img.save(&path).unwrap();
+    let decoded = decode_strip_tiles(&path, 512).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(decoded.decoded_w, 120);
+    assert_eq!(decoded.tiles.len(), 1);
+    assert_eq!(decoded.tiles[0].size(0).height.0, 600);
+}
+
+#[test]
+fn strip_scrollbar_track_stays_clear_of_overlay_toolbars() {
+    // Solid bars / open thumbnail strip: the canvas sits between the bars,
+    // so the track spans the whole canvas with a small margin.
+    let (top, height) = strip_bar_track(686.0, false);
+    assert_eq!(top, STRIP_BAR_MARGIN);
+    assert_eq!(top + height, 686.0 - STRIP_BAR_MARGIN);
+
+    // Windowed overlay (zoomed / long-strip with floating bars): canvas
+    // fills the window, so the track starts below the top bar and ends
+    // above the bottom bar.
+    let (top, height) = strip_bar_track(780.0, true);
+    assert_eq!(top, TOP_H + STRIP_BAR_MARGIN);
+    assert_eq!(top + height, 780.0 - BOTTOM_H - STRIP_BAR_MARGIN);
+    assert!(top >= TOP_H);
+    assert!(top + height <= 780.0 - BOTTOM_H);
+
+    // Fullscreen: same insets, so neither floating toolbar can cover the
+    // thumb even when it is at the very top or bottom.
+    let (top, height) = strip_bar_track(1440.0, true);
+    assert_eq!(top, TOP_H + STRIP_BAR_MARGIN);
+    assert_eq!(top + height, 1440.0 - BOTTOM_H - STRIP_BAR_MARGIN);
+
+    // Tiny canvases never produce a negative track.
+    let (_, height) = strip_bar_track(10.0, true);
+    assert!(height >= 1.0);
+    let (_, height) = strip_bar_track(10.0, false);
+    assert!(height >= 1.0);
+}
+
+#[test]
+fn strip_fit_zoom_uses_the_same_percentage_scale_as_normal_mode() {
+    // A 2000px-wide webtoon page in a 1280px canvas: fit-width = 64%,
+    // matching what normal mode shows for 100% = actual pixels.
+    let fit = strip_fit_zoom(1280.0, 2000.0);
+    assert!((fit - 0.64).abs() < 1e-4);
+    assert!((2000.0 * fit - 1280.0).abs() < 0.01);
+
+    // Small pages are not upscaled at fit ("适合宽度" stays 100%), the
+    // same way normal mode caps its fit zoom at 100%.
+    assert_eq!(strip_fit_zoom(1280.0, 800.0), 1.0);
+
+    // Extreme sizes never produce a zero / invalid fit zoom.
+    assert!(strip_fit_zoom(100.0, 100000.0) > 0.0);
+    assert!(strip_fit_zoom(1280.0, 2000.0) <= 1.0);
+
+    // Both modes may zoom below their fit zoom down to 10% of actual pixels
+    // (smaller centred image / pages); fit stays the minimum only when it is
+    // already below 10%.
+    let strip_fit = strip_fit_zoom(1280.0, 2000.0);
+    assert_eq!(min_user_zoom(strip_fit), 0.1);
+    assert!(min_user_zoom(strip_fit) < strip_fit);
+    // Normal mode on the same image has a smaller fit (contain), still > 10%.
+    let normal_fit = (1256.0f32 / 2000.0).min(662.0 / 3000.0);
+    assert_eq!(min_user_zoom(normal_fit), 0.1);
+    assert!(min_user_zoom(normal_fit) < normal_fit);
+    assert_eq!(min_user_zoom(0.05), 0.05);
+}
+
+#[test]
+fn svg_files_are_rasterized_with_intrinsic_size_and_aspect() {
+    let path = std::env::temp_dir().join(format!("kettu-svg-test-{}.svg", std::process::id()));
+    std::fs::write(
+            &path,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#ff0000"/><circle cx="200" cy="150" r="80" fill="#0000ff"/></svg>"##,
+        )
+        .unwrap();
+
+    // Intrinsic logical size comes from the SVG itself (no EXIF).
+    assert_eq!(read_oriented_dimensions(&path).unwrap(), (400, 300));
+
+    // Rasterized for a 160px thumbnail / proxy cap, keeping the aspect ratio.
+    let thumb = decode_svg(&path, Some(160)).unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (160, 120));
+
+    // Long-strip tiles: rasterized at the target bucket width.
+    let strip = decode_strip_tiles(&path, 200).unwrap();
+    assert_eq!(strip.decoded_w, 200);
+    assert_eq!(strip.tiles.len(), 1);
+    assert_eq!(strip.tiles[0].size(0).height.0, 150);
+    let blur = strip.blur.expect("strip blur proxy");
+    let blur_size = blur.size(0);
+    assert!(blur_size.width.0 <= 48 && blur_size.height.0 <= 48);
+
+    // Tiles are BGRA: the middle of the circle is blue, the corner is red.
+    let bytes = strip.tiles[0].as_bytes(0).unwrap();
+    let rgb = |x: usize, y: usize| {
+        let i = (y * 200 + x) * 4;
+        (bytes[i + 2], bytes[i + 1], bytes[i])
+    };
+    let (r, g, b) = rgb(100, 75);
+    assert!(b > 180 && r < 60, "center should be blue, got {r},{g},{b}");
+    let (r, g, b) = rgb(5, 5);
+    assert!(r > 180 && b < 60, "corner should be red, got {r},{g},{b}");
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn bmp_with_all_zero_alpha_is_shown_opaque() {
+    // A 32-bit BITMAPV4 BMP whose alpha bytes are all 0 (common from tools
+    // that write a V4/V5 header with an alpha mask but never fill alpha).
+    let (w, h) = (4u32, 3u32);
+    let off = 14 + 108;
+    let data_size = w * h * 4;
+    let mut data: Vec<u8> = Vec::new();
+    data.extend_from_slice(b"BM");
+    data.extend_from_slice(&(off + data_size).to_le_bytes());
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.extend_from_slice(&off.to_le_bytes());
+    data.extend_from_slice(&108u32.to_le_bytes()); // BITMAPV4HEADER
+    data.extend_from_slice(&(w as i32).to_le_bytes());
+    data.extend_from_slice(&(h as i32).to_le_bytes());
+    data.extend_from_slice(&1u16.to_le_bytes());
+    data.extend_from_slice(&32u16.to_le_bytes());
+    data.extend_from_slice(&3u32.to_le_bytes()); // BI_BITFIELDS
+    data.extend_from_slice(&data_size.to_le_bytes());
+    data.extend_from_slice(&2835u32.to_le_bytes());
+    data.extend_from_slice(&2835u32.to_le_bytes());
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.extend_from_slice(&0x00FF0000u32.to_le_bytes()); // R
+    data.extend_from_slice(&0x0000FF00u32.to_le_bytes()); // G
+    data.extend_from_slice(&0x000000FFu32.to_le_bytes()); // B
+    data.extend_from_slice(&0xFF000000u32.to_le_bytes()); // A
+    data.extend_from_slice(b"BGRs");
+    data.resize(data.len() + 48, 0); // endpoints + gamma
+    for _ in 0..(w * h) {
+        data.extend_from_slice(&[0x30, 0x60, 0xC0, 0x00]); // B, G, R, A = 0
+    }
+    let path = std::env::temp_dir().join(format!("kettu-bmp-alpha0-{}.bmp", std::process::id()));
+    std::fs::write(&path, &data).unwrap();
+    let decoded = decode_static_oriented(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let rgba = decoded.to_rgba8();
+    assert_eq!(rgba.dimensions(), (w, h));
+    assert_eq!(
+        rgba.get_pixel(1, 1).0,
+        [0xC0, 0x60, 0x30, 0xFF],
+        "colours kept, alpha forced opaque"
+    );
+}
