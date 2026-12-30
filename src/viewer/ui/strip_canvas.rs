@@ -191,7 +191,7 @@ impl Viewer {
                     .into_any_element(),
                 Some(_) => {
                     let decoded = self.strip_tiles.get(&path).and_then(|entry| {
-                        entry.tiles.clone().map(|tiles| (tiles, entry.decoded_w))
+                        entry.tiles.as_deref().map(|tiles| (tiles, entry.decoded_w))
                     });
                     match decoded {
                         Some((tiles, decoded_w)) if !tiles.is_empty() => {
@@ -209,22 +209,20 @@ impl Viewer {
                                 .h(px(page_height))
                                 .overflow_hidden()
                                 .bg(rgb(0x1B1B1A));
-                            let last_ix = tiles.len() - 1;
-                            let mut used = 0.0f32;
-                            for (tile_ix, tile) in tiles.iter().enumerate() {
-                                let tile_size = tile.size(0);
-                                let tile_h = if tile_ix == last_ix {
-                                    (page_height - used).max(0.5)
+                            let step = (STRIP_TILE_MAX_H as f32 * tile_scale).max(0.5);
+                            let first_tile = ((view_min / step).floor() as usize).min(tiles.len());
+                            let end_tile = ((view_max / step).floor() as isize + 1)
+                                .clamp(0, tiles.len() as isize)
+                                as usize;
+                            for tile_ix in first_tile..end_tile {
+                                let tile_top = tile_ix as f32 * step;
+                                let tile_h = if tile_ix + 1 == tiles.len() {
+                                    (page_height - tile_top).max(0.5)
                                 } else {
-                                    (tile_size.height.0.max(0) as f32 * tile_scale).max(0.5)
+                                    step
                                 };
-                                let tile_top = used;
-                                used += tile_h;
-                                if tile_top + tile_h < view_min || tile_top > view_max {
-                                    continue;
-                                }
                                 page = page.child(
-                                    img(tile.clone())
+                                    img(tiles[tile_ix].clone())
                                         .absolute()
                                         .left(px(0.))
                                         .top(px(tile_top))

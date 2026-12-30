@@ -27,7 +27,7 @@ pub(crate) const MAX_IMAGE_ENTRIES: usize = 320;
 pub(crate) const MAX_THUMB_JOBS: usize = 3;
 /// Maximum height in pixels of one GPU tile in long-strip mode. Kept small so
 /// each texture upload stays short and scrolling does not hitch.
-pub(crate) const STRIP_TILE_MAX_H: u32 = 1024;
+pub(crate) const STRIP_TILE_MAX_H: u32 = 512;
 /// Maximum number of strip page decodes running at once. Visible pages get
 /// priority; only a couple of slots are used for look-ahead prefetching so the
 /// worker threads never starve rendering.

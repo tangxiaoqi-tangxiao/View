@@ -579,20 +579,33 @@ fn info_frost(
     );
     let step_x = width / chart.width() as f32;
     let step_y = height / chart.height() as f32;
+    let (columns, rows) = (chart.width() as usize, chart.height() as usize);
     let mut visible = false;
     for layer in &frost.layers {
         let bytes = layer.image.as_bytes(0)?;
         let size = layer.image.size(0);
         let (sw, sh) = (size.width.0 as usize, size.height.0 as usize);
-        if sw == 0 || sh == 0 {
+        if sw == 0 || sh == 0 || layer.width <= 0. || layer.height <= 0. {
             continue;
         }
-        for (x, y, pixel) in chart.enumerate_pixels_mut() {
+        let sample_bound = |edge: f32, origin: f32, step: f32, limit: usize| {
+            (((edge - origin) / step - 0.5).ceil() as usize).min(limit)
+        };
+        let x0 = sample_bound(layer.left, left, step_x, columns);
+        let x1 = sample_bound(layer.left + layer.width, left, step_x, columns);
+        let y0 = sample_bound(layer.top_window, top, step_y, rows);
+        let y1 = sample_bound(layer.top_window + layer.height, top, step_y, rows);
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        let samples = chart
+            .enumerate_rows_mut()
+            .skip(y0)
+            .take(y1 - y0)
+            .flat_map(|(_, row)| row.skip(x0).take(x1 - x0));
+        for (x, y, pixel) in samples {
             let u = (left + (x as f32 + 0.5) * step_x - layer.left) / layer.width;
             let v = (top + (y as f32 + 0.5) * step_y - layer.top_window) / layer.height;
-            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
-                continue;
-            }
             let sx = (u * sw as f32 - 0.5).clamp(0., (sw - 1) as f32);
             let sy = (v * sh as f32 - 0.5).clamp(0., (sh - 1) as f32);
             let (x0, y0) = (sx as usize, sy as usize);
