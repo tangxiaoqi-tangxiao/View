@@ -150,7 +150,8 @@ impl Viewer {
                         Some(IconName::Info),
                         MenuAction::ToggleInfo,
                     )
-                    .checked(self.info_open),
+                    .checked(has && self.info_open)
+                    .disabled(!has),
                 );
                 rows.push(
                     item(
@@ -159,8 +160,8 @@ impl Viewer {
                         Some(IconName::GalleryThumbnails),
                         MenuAction::ToggleStrip,
                     )
-                    .checked(self.strip_open && !self.strip_mode)
-                    .disabled(self.strip_mode),
+                    .checked(self.strip_open && self.can_show_thumbnails())
+                    .disabled(!self.can_show_thumbnails()),
                 );
                 rows.push(
                     item(

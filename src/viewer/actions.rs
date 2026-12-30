@@ -1,6 +1,24 @@
 use super::*;
 
 impl Viewer {
+    pub(super) fn can_show_thumbnails(&self) -> bool {
+        self.has_image() && !self.strip_mode && self.files.len() > 1
+    }
+
+    pub(super) fn toggle_info(&mut self, cx: &mut Context<Self>) {
+        if self.has_image() {
+            self.info_open = !self.info_open;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn toggle_thumbnails(&mut self, cx: &mut Context<Self>) {
+        if self.can_show_thumbnails() {
+            self.strip_open = !self.strip_open;
+            cx.notify();
+        }
+    }
+
     pub(super) fn toggle_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
         self.menu = if self.menu == Some(kind) {
             None
@@ -324,18 +342,8 @@ impl Viewer {
             MenuAction::ZoomTo(percent) => self.set_zoom(percent as f32 / 100.0, cx),
             MenuAction::ToggleSlideshow => self.toggle_slideshow(cx),
             MenuAction::ToggleFullscreen => self.toggle_fullscreen(window, cx),
-            MenuAction::ToggleInfo => {
-                self.info_open = !self.info_open;
-                cx.notify();
-            }
-            MenuAction::ToggleStrip => {
-                if self.strip_mode {
-                    self.show_toast("长条阅读模式下不可用缩略图条", cx);
-                } else {
-                    self.strip_open = !self.strip_open;
-                    cx.notify();
-                }
-            }
+            MenuAction::ToggleInfo => self.toggle_info(cx),
+            MenuAction::ToggleStrip => self.toggle_thumbnails(cx),
             MenuAction::ToggleStripMode => self.toggle_strip_mode(cx),
             MenuAction::DeleteFile => self.request_delete(cx),
         }

@@ -117,8 +117,7 @@ impl Viewer {
                     return;
                 }
                 "tab" => {
-                    self.info_open = !self.info_open;
-                    cx.notify();
+                    self.toggle_info(cx);
                     return;
                 }
                 // Width controls in long-strip reading.
@@ -169,10 +168,7 @@ impl Viewer {
             "1" => self.zoom_actual(cx),
             "=" | "+" => self.zoom_by(1.25, cx),
             "-" | "_" => self.zoom_by(0.8, cx),
-            "tab" => {
-                self.info_open = !self.info_open;
-                cx.notify();
-            }
+            "tab" => self.toggle_info(cx),
             _ => {}
         }
     }

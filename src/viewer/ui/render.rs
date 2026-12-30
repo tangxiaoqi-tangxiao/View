@@ -8,7 +8,11 @@ impl Render for Viewer {
         let vw = f32::from(viewport.width);
         let vh = f32::from(viewport.height);
         let cw = vw.max(1.0);
-        let strip_visible = !fullscreen && self.strip_open && self.files.len() > 1;
+        if !self.has_image() {
+            self.info_open = false;
+            self.strip_open = false;
+        }
+        let strip_visible = !fullscreen && self.strip_open && self.can_show_thumbnails();
         let fit_ch = (vh
             - if fullscreen { 0.0 } else { TOP_H + BOTTOM_H }
             - if strip_visible { STRIP_H } else { 0.0 })

@@ -55,18 +55,12 @@ impl Viewer {
                 "bb-strip",
                 IconName::GalleryThumbnails,
                 "缩略图条（长条阅读时不可用）",
-                !strip_mode && self.files.len() > 1,
+                self.can_show_thumbnails(),
                 34.,
                 32.,
                 18.,
-                self.strip_open && !strip_mode,
-                cx.listener(|this, _, _, cx| {
-                    if this.strip_mode {
-                        return;
-                    }
-                    this.strip_open = !this.strip_open;
-                    cx.notify();
-                }),
+                self.strip_open && self.can_show_thumbnails(),
+                cx.listener(|this, _, _, cx| this.toggle_thumbnails(cx)),
             ))
             .child(self.icon_btn(
                 "bb-slideshow",
@@ -179,10 +173,7 @@ impl Viewer {
                 32.,
                 18.,
                 self.info_open,
-                cx.listener(|this, _, _, cx| {
-                    this.info_open = !this.info_open;
-                    cx.notify();
-                }),
+                cx.listener(|this, _, _, cx| this.toggle_info(cx)),
             ))
             .child(self.icon_btn(
                 "bb-ocr",
