@@ -70,9 +70,9 @@ impl Render for Viewer {
             // Keep the absolute zoom (percent) across resizes / image switches,
             // just like long-strip does. Only drop back to the fit state when
             // the user zoom now coincides with the fit zoom, or clamp it to the
-            // 10% minimum (zooms below fit are legitimate zoomed-out views).
+            // 2% minimum (zooms below fit are legitimate zoomed-out views).
             if let Some(z) = self.zoom {
-                let min_z = min_user_zoom(fit);
+                let min_z = MIN_ZOOM;
                 if (z - fit).abs() < 0.0005 && fit >= min_z {
                     self.zoom = None;
                 } else if z < min_z {

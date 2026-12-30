@@ -1,6 +1,6 @@
 use crate::geometry::{
-    anchored_pan, ease_scroll_toward, ease_strip_bar_alpha, min_user_zoom, strip_bar_target,
-    strip_bar_track, strip_fit_zoom, strip_index_for, strip_prefix_offsets,
+    anchored_pan, ease_scroll_toward, ease_strip_bar_alpha, strip_bar_target, strip_bar_track,
+    strip_fit_zoom, strip_index_for, strip_prefix_offsets,
 };
 use crate::imaging::{
     decode_static_oriented, decode_strip_tiles, decode_svg, read_oriented_dimensions,
@@ -227,18 +227,6 @@ fn strip_fit_zoom_uses_the_same_percentage_scale_as_normal_mode() {
     // Extreme sizes never produce a zero / invalid fit zoom.
     assert!(strip_fit_zoom(100.0, 100000.0) > 0.0);
     assert!(strip_fit_zoom(1280.0, 2000.0) <= 1.0);
-
-    // Both modes may zoom below their fit zoom down to 10% of actual pixels
-    // (smaller centred image / pages); fit stays the minimum only when it is
-    // already below 10%.
-    let strip_fit = strip_fit_zoom(1280.0, 2000.0);
-    assert_eq!(min_user_zoom(strip_fit), 0.1);
-    assert!(min_user_zoom(strip_fit) < strip_fit);
-    // Normal mode on the same image has a smaller fit (contain), still > 10%.
-    let normal_fit = (1256.0f32 / 2000.0).min(662.0 / 3000.0);
-    assert_eq!(min_user_zoom(normal_fit), 0.1);
-    assert!(min_user_zoom(normal_fit) < normal_fit);
-    assert_eq!(min_user_zoom(0.05), 0.05);
 }
 
 #[test]

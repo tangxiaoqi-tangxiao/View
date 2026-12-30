@@ -213,19 +213,6 @@ impl Viewer {
             .unwrap_or_else(|| "View".into())
     }
 
-    /// Lowest zoom of the current mode: 10% of actual pixels (`min_user_zoom`),
-    /// which is below the fit zoom so both normal mode and long-strip reading
-    /// can zoom out past "适应窗口 / 适合宽度" and show the image / pages
-    /// smaller, centred with dark margins. For extremely large images whose
-    /// fit zoom is already below 10%, fit itself stays the minimum.
-    pub(super) fn min_zoom(&self) -> f32 {
-        if self.strip_mode {
-            min_user_zoom(self.strip_fit())
-        } else {
-            min_user_zoom(self.fit)
-        }
-    }
-
     pub(super) fn effective_zoom(&self) -> f32 {
         if !self.has_image() {
             return 1.0;
@@ -236,9 +223,9 @@ impl Viewer {
             return self.strip_effective_zoom();
         }
         // Same scale as long-strip: 1.0 = 100% = actual pixels, allowed to go
-        // below fit down to min_zoom().
+        // below fit down to MIN_ZOOM.
         self.zoom
-            .map(|z| z.clamp(self.min_zoom().max(MIN_ZOOM), MAX_ZOOM))
+            .map(|z| z.clamp(MIN_ZOOM, MAX_ZOOM))
             .unwrap_or(self.fit)
     }
 
@@ -295,7 +282,7 @@ impl Viewer {
         let old = self.effective_zoom();
         // Zooming out below "适应窗口" (down to min_zoom) is allowed: the image
         // shrinks below the canvas and is centred (clamp_pan zeroes the pan).
-        let zoom = zoom.clamp(self.min_zoom().max(MIN_ZOOM), MAX_ZOOM);
+        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         if old > 0.0 {
             let ratio = zoom / old;
             match anchor {
@@ -361,8 +348,8 @@ impl Viewer {
         let travel = width - KNOB;
         let t = ((f32::from(x) - left) / travel).clamp(0.0, 1.0);
         // Slider spans the full zoom range of the current mode: left end =
-        // its minimum (10% of actual pixels, below fit), right end = MAX_ZOOM.
-        let zoom_min = self.min_zoom();
+        // its minimum (2% of actual pixels, below fit), right end = MAX_ZOOM.
+        let zoom_min = MIN_ZOOM;
         let zoom = zoom_min + t * (MAX_ZOOM - zoom_min);
         self.set_zoom(zoom, cx);
     }

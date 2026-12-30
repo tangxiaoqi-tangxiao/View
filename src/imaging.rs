@@ -323,7 +323,14 @@ pub(crate) fn frosted_blur_image(thumbnail: image::DynamicImage) -> Arc<RenderIm
         // GPUI textures are stored in BGRA order; alpha stays untouched.
         pixel.swap(0, 2);
     }
-    Arc::new(RenderImage::new([image::Frame::new(buffer)]))
+    let (w, h) = buffer.dimensions();
+    let padded = image::RgbaImage::from_fn(w + 2, h + 2, |x, y| {
+        *buffer.get_pixel(
+            x.saturating_sub(1).min(w - 1),
+            y.saturating_sub(1).min(h - 1),
+        )
+    });
+    Arc::new(RenderImage::new([image::Frame::new(padded)]))
 }
 
 /// Decode `path` for long-strip mode: resize it to at most `bucket` pixels

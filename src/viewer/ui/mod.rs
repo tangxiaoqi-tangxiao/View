@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::StyledImage;
 
 mod bottom_bar;
 mod canvas;
@@ -6,6 +7,12 @@ mod menus;
 mod panels;
 mod render;
 mod strip_canvas;
+
+#[derive(PartialEq)]
+pub(super) struct InfoFrostKey {
+    rect: [f32; 4],
+    layers: Vec<(usize, [f32; 4])>,
+}
 mod top_bar;
 
 impl Viewer {
@@ -257,13 +264,26 @@ fn frosted_backdrop(frost: Option<&BarFrost>, bar_top: f32, bar_height: f32) -> 
             .h(px(bar_height))
             .overflow_hidden();
         for layer_data in &frost.layers {
+            let size = layer_data.image.size(0);
+            let dx = layer_data.width / (size.width.0 - 2).max(1) as f32;
+            let dy = layer_data.height / (size.height.0 - 2).max(1) as f32;
             clip = clip.child(
-                img(layer_data.image.clone())
+                div()
                     .absolute()
                     .left(px(layer_data.left))
                     .top(px(layer_data.top_window - bar_top))
                     .w(px(layer_data.width))
-                    .h(px(layer_data.height)),
+                    .h(px(layer_data.height))
+                    .overflow_hidden()
+                    .child(
+                        img(layer_data.image.clone())
+                            .absolute()
+                            .left(px(-dx))
+                            .top(px(-dy))
+                            .w(px(layer_data.width + 2. * dx))
+                            .h(px(layer_data.height + 2. * dy))
+                            .object_fit(gpui_kit::ObjectFit::Fill),
+                    ),
             );
         }
         layer = layer.child(clip);

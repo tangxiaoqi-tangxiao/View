@@ -170,12 +170,12 @@ impl Viewer {
 
     /// Effective zoom of long-strip reading, in the same unit as normal mode
     /// (`1.0` = 100% = actual pixels): `strip_zoom` clamped to
-    /// `min_zoom()..=MAX_ZOOM`, or the fit-width zoom when `strip_zoom` is
+    /// `MIN_ZOOM..=MAX_ZOOM`, or the fit-width zoom when `strip_zoom` is
     /// `None`.
     pub(super) fn strip_effective_zoom(&self) -> f32 {
         let fit = self.strip_fit();
         self.strip_zoom
-            .map(|z| z.clamp(self.min_zoom().max(MIN_ZOOM), MAX_ZOOM))
+            .map(|z| z.clamp(MIN_ZOOM, MAX_ZOOM))
             .unwrap_or(fit)
     }
 
@@ -200,7 +200,7 @@ impl Viewer {
     }
 
     /// Change the long-strip zoom (1.0 = 100% = actual pixels, same scale as
-    /// normal mode; range `min_zoom()..=MAX_ZOOM`, which allows zooming out
+    /// normal mode; range `MIN_ZOOM..=MAX_ZOOM`, which allows zooming out
     /// below the fit-width zoom). The page rebuild keeps the point at the
     /// viewport centre anchored.
     pub(super) fn set_strip_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
@@ -208,7 +208,7 @@ impl Viewer {
             return;
         }
         let fit = self.strip_fit();
-        let zoom = zoom.clamp(self.min_zoom().max(MIN_ZOOM), MAX_ZOOM);
+        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         // Snap to the fit-width state so the fit menu item / label line up.
         let next = if (zoom - fit).abs() < 0.0005 {
             None

@@ -49,7 +49,7 @@ pub(crate) const STRIP_BAR_MARGIN: f32 = 4.0;
 /// Overlay scrollbar pill: resting / hovered-dragged width and right offset.
 pub(crate) const STRIP_BAR_W: f32 = 6.0;
 pub(crate) const STRIP_BAR_W_HOVER: f32 = 8.0;
-pub(crate) const STRIP_BAR_RIGHT: f32 = 3.0;
+pub(crate) const STRIP_BAR_RIGHT: f32 = 4.0;
 /// The overlay scrollbar stays fully visible for this long after the last
 /// scroll / drag activity, then fades out completely.
 pub(crate) const STRIP_BAR_IDLE_DELAY: f32 = 1.2;
@@ -68,7 +68,6 @@ pub(crate) const STRIP_MAX_TILE_W: u32 = 6144;
 /// same scale as the zoom percentage). Both normal mode and long-strip
 /// reading may be zoomed out below their fit zoom down to this value, with
 /// the image / pages centred and dark margins on both sides.
-pub(crate) const MIN_USER_ZOOM: f32 = 0.1;
 
 pub(crate) const BG: u32 = 0x202020;
 pub(crate) const BOTTOM_BG: u32 = 0x282727;

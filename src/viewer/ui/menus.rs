@@ -190,9 +190,9 @@ impl Viewer {
             }
             MenuKind::Zoom => {
                 // Same zoom scale and range in both modes: 100% = actual
-                // pixels; both can go below their fit zoom down to 10%
+                // pixels; both can go below their fit zoom down to 2%
                 // (smaller centred image / pages, dark margins around).
-                let min_zoom = self.min_zoom();
+                let min_zoom = MIN_ZOOM;
                 let current = if self.strip_mode {
                     self.strip_zoom
                 } else {

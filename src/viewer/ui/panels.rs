@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{Div, ObjectFit, StyledImage, hsla, relative};
 
 impl Viewer {
@@ -13,10 +14,7 @@ impl Viewer {
         let path = self.current_path().cloned();
         let can_copy = path.is_some() && !self.strip_mode;
         let mut body = div()
-            .id("info-content")
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
+            .flex_shrink_0()
             .px(px(20.))
             .pb(px(20.))
             .flex()
@@ -175,8 +173,38 @@ impl Viewer {
         let bottom = if overlay { BOTTOM_H + 10. } else { 10. };
         let width = INFO_W.min(canvas_width * 0.92);
         let height = (canvas_height - top - bottom).max(1.);
-        let backdrop = frost
-            .and_then(|frost| info_frost(frost, canvas_width - 8. - width, top, width, height));
+        let left = canvas_width - 8. - width;
+        // An absolutely positioned Img keeps its intrinsic size unless sized explicitly.
+        let frost_width = (width - 2.).max(1.);
+        let frost_height = (height - 2.).max(1.);
+        let frost_rect = [left + 1., top + 1., frost_width, frost_height];
+        let backdrop = frost.and_then(|frost| {
+            let key = InfoFrostKey {
+                rect: frost_rect,
+                layers: frost
+                    .layers
+                    .iter()
+                    .map(|layer| {
+                        (
+                            layer.image.id.0,
+                            [layer.left, layer.top_window, layer.width, layer.height],
+                        )
+                    })
+                    .collect(),
+            };
+            if self
+                .info_frost_cache
+                .as_ref()
+                .is_none_or(|(cached, _)| *cached != key)
+            {
+                let [x, y, w, h] = frost_rect;
+                self.info_frost_cache = Some((key, info_frost(frost, x, y, w, h)));
+            }
+            self.info_frost_cache
+                .as_ref()
+                .and_then(|(_, image)| image.clone())
+        });
+        let solid = backdrop.is_none();
         div()
             .absolute()
             .right(px(8.))
@@ -188,24 +216,37 @@ impl Viewer {
             .flex()
             .flex_col()
             .rounded(px(10.))
-            .shadow_lg()
-            .bg(rgb(0x252525))
+            .bg(rgb(if solid { 0x252525 } else { 0x242424 }))
             .overflow_hidden()
             .when_some(backdrop, |panel, backdrop| {
+                let size = backdrop.size(0);
+                let dx = frost_width / (size.width.0 - 2) as f32;
+                let dy = frost_height / (size.height.0 - 2) as f32;
                 panel.child(
-                    img(backdrop)
+                    div()
                         .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .rounded(px(10.))
-                        .object_fit(ObjectFit::Fill),
+                        .top(px(1.))
+                        .left(px(1.))
+                        .w(px(frost_width))
+                        .h(px(frost_height))
+                        .overflow_hidden()
+                        .child(
+                            img(backdrop)
+                                .absolute()
+                                .left(px(-dx))
+                                .top(px(-dy))
+                                .w(px(frost_width + 2. * dx))
+                                .h(px(frost_height + 2. * dy))
+                                .object_fit(ObjectFit::Fill),
+                        ),
                 )
             })
             .child(
                 div()
                     .relative()
-                    .rounded_t(px(10.))
+                    .rounded_t(px(9.))
+                    .mx(px(1.))
+                    .mt(px(1.))
                     .h(px(48.))
                     .flex_shrink_0()
                     .px(px(14.))
@@ -231,11 +272,25 @@ impl Viewer {
                         false,
                         cx.listener(|this, _, _, cx| {
                             this.info_open = false;
+                            this.info_frost_cache = None;
                             cx.notify();
                         }),
                     )),
             )
-            .child(body)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .mx(px(3.))
+                    .mb(px(4.))
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .overflow_y_scrollbar()
+                    .scroll_bounce(false)
+                    .id("info-content"),
+            )
             .into_any_element()
     }
     pub(super) fn render_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -533,31 +588,67 @@ fn rgb_histogram(source: &RenderImage) -> Option<std::sync::Arc<RenderImage>> {
             bins[channel][pixel[2 - channel] as usize] += u64::from(pixel[3]);
         }
     }
-    let peak = (*bins.iter().flatten().max()?).max(1) as f32;
+    const WIDTH: u32 = 512;
+    const HEIGHT: u32 = 220;
+    const WEIGHTS: [f32; 5] = [1., 2., 3., 2., 1.];
+    let curves = bins.map(|channel| {
+        std::array::from_fn::<_, 256, _>(|index| {
+            WEIGHTS
+                .iter()
+                .enumerate()
+                .map(|(tap, weight)| {
+                    let neighbor = (index as isize + tap as isize - 2).clamp(0, 255) as usize;
+                    channel[neighbor] as f32 * weight
+                })
+                .sum::<f32>()
+                / 9.
+        })
+    });
+    let peak = curves.iter().flatten().copied().fold(1., f32::max);
     let colors = [
-        [255, 105, 96],
-        [107, 222, 141],
-        [80, 170, 255],
-        [145, 145, 145],
+        [239, 87, 79],
+        [106, 217, 119],
+        [59, 166, 249],
+        [169, 169, 169],
     ];
-    let mut chart = image::RgbaImage::new(256, 110);
-    for x in 0..256 {
-        for y in 0..110 {
-            let mut rgba = [0u8; 4];
-            for channel in [3, 0, 1, 2] {
-                let count = bins[channel][x];
-                if count == 0 {
-                    continue;
-                }
-                let top = 108 - ((count as f32 / peak) * 103.) as u32;
-                if y >= top {
-                    for (dst, value) in rgba[..3].iter_mut().zip(colors[channel]) {
-                        *dst = (*dst).max(value);
+    let order = [3, 0, 1, 2];
+    let mut chart = image::RgbaImage::new(WIDTH, HEIGHT);
+    let baseline = HEIGHT as f32 - 3.;
+    for x in 0..WIDTH {
+        let sample = x as f32 * 255. / (WIDTH - 1) as f32;
+        let bin = sample as usize;
+        let fraction = sample.fract();
+        let heights: [f32; 4] = std::array::from_fn(|channel| {
+            let curve = &curves[channel];
+            let level = curve[bin] * (1. - fraction) + curve[(bin + 1).min(255)] * fraction;
+            // A large white or black peak should not flatten the remaining bins.
+            (level / peak).sqrt() * (baseline - 8.)
+        });
+        for y in 0..HEIGHT {
+            let mut alpha = if y as f32 == baseline { 0.20 } else { 0. };
+            let mut color = [170. * alpha; 3];
+            for outline in [false, true] {
+                for channel in order {
+                    let height = heights[channel];
+                    if height == 0. {
+                        continue;
                     }
-                    rgba[3] = rgba[3].max(if y == top { 230 } else { 80 });
+                    let distance = y as f32 - (baseline - height);
+                    let opacity = if outline {
+                        (1.6 - distance.abs()).clamp(0., 1.) * 0.86
+                    } else {
+                        (distance + 0.5).clamp(0., 1.) * 0.22
+                    } * height.min(1.);
+                    for (value, source) in color.iter_mut().zip(colors[channel]) {
+                        *value = *value * (1. - opacity) + source as f32 * opacity;
+                    }
+                    alpha = alpha * (1. - opacity) + opacity;
                 }
             }
-            chart.put_pixel(x as u32, y, image::Rgba(rgba));
+            if alpha > 0. {
+                let [r, g, b] = color.map(|value| (value / alpha).round() as u8);
+                chart.put_pixel(x, y, image::Rgba([r, g, b, (alpha * 255.).round() as u8]));
+            }
         }
     }
     Some(dynamic_to_render_image(image::DynamicImage::ImageRgba8(
@@ -584,7 +675,11 @@ fn info_frost(
     for layer in &frost.layers {
         let bytes = layer.image.as_bytes(0)?;
         let size = layer.image.size(0);
-        let (sw, sh) = (size.width.0 as usize, size.height.0 as usize);
+        let stride = size.width.0 as usize;
+        let (sw, sh) = (
+            stride.saturating_sub(2),
+            (size.height.0 as usize).saturating_sub(2),
+        );
         if sw == 0 || sh == 0 || layer.width <= 0. || layer.height <= 0. {
             continue;
         }
@@ -615,7 +710,7 @@ fn info_frost(
             let mut rgb = [0.; 3];
             for (row, wy) in [(y0, 1. - fy), ((y0 + 1).min(sh - 1), fy)] {
                 for (col, wx) in [(x0, 1. - fx), ((x0 + 1).min(sw - 1), fx)] {
-                    let offset = (row * sw + col) * 4;
+                    let offset = ((row + 1) * stride + col + 1) * 4;
                     if let Some(sample) = bytes.get(offset..offset + 4) {
                         let weight = wx * wy * f32::from(sample[3]) / 255.;
                         alpha += weight;
@@ -632,5 +727,23 @@ fn info_frost(
             }
         }
     }
-    visible.then(|| dynamic_to_render_image(image::DynamicImage::ImageRgba8(chart)))
+    visible.then(|| {
+        // Duplicate edge texels so linear filtering at the clip boundary
+        // cannot sample another sprite in the shared Windows texture atlas.
+        let (w, h) = chart.dimensions();
+        let radius = 9.0_f32.min(width / 2.).min(height / 2.);
+        let padded = image::RgbaImage::from_fn(w + 2, h + 2, |x, y| {
+            let sx = x.saturating_sub(1).min(w - 1);
+            let sy = y.saturating_sub(1).min(h - 1);
+            let mut pixel = *chart.get_pixel(sx, sy);
+            let cx = (sx as f32 + 0.5) * step_x;
+            let cy = (sy as f32 + 0.5) * step_y;
+            let dx = (radius - cx.min(width - cx)).max(0.);
+            let dy = (radius - cy.min(height - cy)).max(0.);
+            let coverage = (0.5 + (radius - dx.hypot(dy)) / step_x.max(step_y)).clamp(0., 1.);
+            pixel[3] = (255. * coverage).round() as u8;
+            pixel
+        });
+        dynamic_to_render_image(image::DynamicImage::ImageRgba8(padded))
+    })
 }

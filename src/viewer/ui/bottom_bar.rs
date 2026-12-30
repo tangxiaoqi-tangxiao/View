@@ -199,8 +199,8 @@ impl Viewer {
             ));
 
         // Slider spans the whole zoom range of the current mode: left end is
-        // its minimum (10% of actual pixels, below fit), right end is 800%.
-        let zoom_min = self.min_zoom();
+        // its minimum (2% of actual pixels, below fit), right end is 800%.
+        let zoom_min = MIN_ZOOM;
         let ratio = if zoom_controls {
             ((zoom - zoom_min) / (MAX_ZOOM - zoom_min).max(0.0001)).clamp(0.0, 1.0)
         } else {

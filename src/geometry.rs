@@ -1,6 +1,6 @@
 use crate::theme::{
-    MIN_USER_ZOOM, MIN_ZOOM, STRIP_BAR_FADE_IN, STRIP_BAR_FADE_OUT, STRIP_BAR_IDLE_DELAY,
-    STRIP_BAR_MARGIN, STRIP_SCROLL_TIME_CONSTANT,
+    MIN_ZOOM, STRIP_BAR_FADE_IN, STRIP_BAR_FADE_OUT, STRIP_BAR_IDLE_DELAY, STRIP_BAR_MARGIN,
+    STRIP_SCROLL_TIME_CONSTANT,
 };
 
 /// Fit-width zoom of long-strip reading: the canvas width divided by the
@@ -10,14 +10,6 @@ use crate::theme::{
 /// pixels), so both modes share one percentage scale.
 pub(crate) fn strip_fit_zoom(canvas_w: f32, ref_w: f32) -> f32 {
     (canvas_w.max(1.0) / ref_w.max(1.0)).min(1.0).max(MIN_ZOOM)
-}
-
-/// Lowest zoom of both viewing modes: `MIN_USER_ZOOM` (10%) so the image /
-/// pages can be zoomed out well below the fit zoom and shown smaller, centred
-/// in the canvas. If an extremely large image has a fit zoom below 10%, fit
-/// itself stays the minimum.
-pub(crate) fn min_user_zoom(fit: f32) -> f32 {
-    MIN_USER_ZOOM.min(fit)
 }
 
 /// New pan offset for a zoom step with `ratio = new_zoom / old_zoom`.
