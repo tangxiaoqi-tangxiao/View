@@ -5,7 +5,7 @@ impl Viewer {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        overlay: bool,
+        floating: bool,
         frost: Option<&BarFrost>,
     ) -> AnyElement {
         let has = self.has_image();
@@ -26,7 +26,6 @@ impl Viewer {
                 Some(Icon::empty().data(IMAGE_EDIT_SVG.as_bytes())),
                 false,
                 menu == Some(MenuKind::Edit),
-                overlay,
                 cx.listener(|this, _, _, cx| {
                     if this.strip_mode {
                         this.show_toast("长条阅读模式下暂不支持编辑", cx);
@@ -128,7 +127,6 @@ impl Viewer {
                     None,
                     true,
                     menu == Some(MenuKind::OpenWith),
-                    overlay,
                     cx.listener(|this, _, _, cx| this.toggle_menu(MenuKind::OpenWith, cx)),
                 )));
         if fullscreen {
@@ -183,7 +181,12 @@ impl Viewer {
                     IconName::X,
                     true,
                     false,
-                    |window| window.remove_window(),
+                    |window| {
+                        // The custom close button removes the window directly
+                        // (no WM_CLOSE), so persist the geometry here as well.
+                        crate::window_state::save_window(window);
+                        window.remove_window();
+                    },
                 ));
         }
 
@@ -194,20 +197,15 @@ impl Viewer {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .when(overlay, |el| {
+            .when(floating, |el| {
                 el.absolute().top_0().left_0().right_0().occlude()
             })
-            .when(!overlay, |el| el.bg(rgb(BG)));
-        if overlay {
-            bar = bar.child(frosted_backdrop(frost, 0.0, TOP_H)).child(
-                div()
-                    .absolute()
-                    .left(px(0.))
-                    .right(px(0.))
-                    .bottom(px(0.))
-                    .h(px(1.))
-                    .bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.07)),
-            );
+            // Always keep the solid bar colour underneath; the frosted layer
+            // only paints where visible image pixels actually lie behind the
+            // toolbar, with no layout or colour switch while zooming.
+            .bg(rgb(BG));
+        if floating {
+            bar = bar.child(frosted_backdrop(frost, 0.0, TOP_H));
         }
         bar.child(left)
             .child(center)

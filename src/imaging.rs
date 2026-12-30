@@ -301,6 +301,31 @@ pub(crate) fn dynamic_to_render_image(decoded: image::DynamicImage) -> Arc<Rende
     Arc::new(RenderImage::new([image::Frame::new(buffer)]))
 }
 
+/// Turn a tiny RGBA copy of an image into a frosted-glass layer for the
+/// overlay toolbars.
+///
+/// The original alpha is kept, so transparent padding paints nothing and the
+/// solid toolbar colour stays visible there. The dark glass tint
+/// (`hsla(0, 0, 0.08, 0.66)` over the blurred image) is baked into the RGB
+/// channels so the layer can sit directly on the solid toolbar background
+/// instead of tinting the whole bar rectangle: only the places where visible
+/// image pixels actually extend behind the toolbar become frosted.
+pub(crate) fn frosted_blur_image(thumbnail: image::DynamicImage) -> Arc<RenderImage> {
+    let mut buffer = thumbnail.into_rgba8();
+    // Previous full-bar overlay result over opaque image pixels was
+    // 0.34 * blur + 0.66 * tint, with tint = 8% lightness -> 20.4.
+    const KEEP: f32 = 0.34;
+    const TINT: f32 = 0.66 * 20.4;
+    for pixel in buffer.chunks_exact_mut(4) {
+        for channel in &mut pixel[..3] {
+            *channel = ((*channel as f32) * KEEP + TINT).round().clamp(0.0, 255.0) as u8;
+        }
+        // GPUI textures are stored in BGRA order; alpha stays untouched.
+        pixel.swap(0, 2);
+    }
+    Arc::new(RenderImage::new([image::Frame::new(buffer)]))
+}
+
 /// Decode `path` for long-strip mode: resize it to at most `bucket` pixels
 /// wide (never upscaling the original) and slice it into vertically stacked
 /// GPU tiles of at most `STRIP_TILE_MAX_H` pixels, so extremely tall comic
@@ -321,7 +346,7 @@ pub(crate) fn decode_strip_tiles(path: &Path, bucket: u32) -> Result<StripDecode
     if original_w == 0 || original_h == 0 {
         return Err("图片尺寸无效".into());
     }
-    let blur = Some(dynamic_to_render_image(
+    let blur = Some(frosted_blur_image(
         decoded.thumbnail(BLUR_MAX_EDGE, BLUR_MAX_EDGE),
     ));
     let target_w = original_w.min(bucket.max(1));
@@ -368,10 +393,8 @@ pub(crate) fn decode_image_for_display(
 ) -> Result<DecodedDisplayImage, String> {
     if is_svg_path(path) {
         let decoded = decode_svg(path, max_edge)?;
-        let blur = want_blur.then(|| {
-            let small = decoded.thumbnail(BLUR_MAX_EDGE, BLUR_MAX_EDGE);
-            dynamic_to_render_image(small)
-        });
+        let blur =
+            want_blur.then(|| frosted_blur_image(decoded.thumbnail(BLUR_MAX_EDGE, BLUR_MAX_EDGE)));
         return Ok((dynamic_to_render_image(decoded), blur));
     }
     let format = image::ImageReader::open(path)
@@ -394,15 +417,16 @@ pub(crate) fn decode_image_for_display(
             decoded = decoded.thumbnail(limit, limit);
         }
     }
-    let blur = want_blur.then(|| {
-        let small = decoded.thumbnail(BLUR_MAX_EDGE, BLUR_MAX_EDGE);
-        dynamic_to_render_image(small)
-    });
+    let blur =
+        want_blur.then(|| frosted_blur_image(decoded.thumbnail(BLUR_MAX_EDGE, BLUR_MAX_EDGE)));
     Ok((dynamic_to_render_image(decoded), blur))
 }
 
 pub(crate) fn transform_image(src: &Path, ops: &[EditOp]) -> Result<image::DynamicImage, String> {
-    let mut out = decode_static_oriented(src)?;
+    Ok(apply_image_ops(decode_static_oriented(src)?, ops))
+}
+
+fn apply_image_ops(mut out: image::DynamicImage, ops: &[EditOp]) -> image::DynamicImage {
     for op in ops {
         out = match op {
             EditOp::RotateRight => out.rotate90(),
@@ -411,15 +435,38 @@ pub(crate) fn transform_image(src: &Path, ops: &[EditOp]) -> Result<image::Dynam
             EditOp::FlipV => out.flipv(),
         };
     }
-    Ok(out)
+    out
 }
 
-pub(crate) fn render_ops_to_file(src: &Path, ops: &[EditOp], dst: &Path) -> Result<(), String> {
-    let out = transform_image(src, ops)?;
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    }
-    out.save(dst).map_err(|err| err.to_string())
+pub(crate) fn edit_preview(
+    src: &Path,
+    cached: Option<&RenderImage>,
+    ops: &[EditOp],
+    max_edge: u32,
+    want_blur: bool,
+) -> Result<DecodedDisplayImage, String> {
+    let decoded = if let Some(cached) = cached {
+        let size = cached.size(0);
+        let mut rgba = cached.as_bytes(0).ok_or("预览没有像素数据")?.to_vec();
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        image::DynamicImage::ImageRgba8(
+            image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)
+                .ok_or("预览尺寸无效")?,
+        )
+    } else {
+        decode_static_oriented(src)?
+    };
+    let decoded = if decoded.width().max(decoded.height()) > max_edge {
+        decoded.thumbnail(max_edge, max_edge)
+    } else {
+        decoded
+    };
+    let edited = apply_image_ops(decoded, ops);
+    let blur =
+        want_blur.then(|| frosted_blur_image(edited.thumbnail(BLUR_MAX_EDGE, BLUR_MAX_EDGE)));
+    Ok((dynamic_to_render_image(edited), blur))
 }
 
 pub(crate) fn save_ops_to_file(src: &Path, ops: &[EditOp], dst: &Path) -> Result<(), String> {

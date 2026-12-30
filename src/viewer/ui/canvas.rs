@@ -178,41 +178,6 @@ impl Viewer {
 
         let mut view = canvas.flex().items_center().justify_center().child(image);
 
-        if self.editing {
-            view = view.child(
-                div()
-                    .absolute()
-                    .top(px(14.))
-                    .left(px(0.))
-                    .right(px(0.))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(14.))
-                            .py(px(8.))
-                            .rounded(px(8.))
-                            .bg(rgb(0x2F2F2F))
-                            .border_1()
-                            .border_color(rgb(PANEL_BORDER))
-                            .child(
-                                Icon::new(IconName::LoaderCircle)
-                                    .size(px(16.))
-                                    .text_color(rgb(0xE8E7E6)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(rgb(0xE8E7E6))
-                                    .child("正在处理图片…"),
-                            ),
-                    ),
-            );
-        }
-
         if pannable && self.pan_drag.is_some() {
             view = view.cursor_grabbing();
         }

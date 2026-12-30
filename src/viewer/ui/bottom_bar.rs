@@ -4,7 +4,7 @@ impl Viewer {
     pub(super) fn render_bottom_bar(
         &mut self,
         cx: &mut Context<Self>,
-        overlay: bool,
+        floating: bool,
         frost: Option<&BarFrost>,
         fullscreen: bool,
     ) -> AnyElement {
@@ -16,16 +16,13 @@ impl Viewer {
         let zoom_label = format!("{:.0}%", zoom * 100.0);
         let zoom_controls = has;
         let menu = self.menu;
+        // Translucent white like the top-bar pills: neutral grey over the
+        // solid bar, warm glass highlight over a frosted (image-covered) part
+        // of the bar, with no style switch while zooming.
         let zoom_pill_bg: gpui_kit::Hsla = if menu == Some(MenuKind::Zoom) {
-            if overlay {
-                gpui_kit::hsla(0.0, 0.0, 1.0, 0.22)
-            } else {
-                rgb(SURFACE_ACTIVE).into()
-            }
-        } else if overlay {
-            gpui_kit::hsla(0.0, 0.0, 1.0, 0.10)
+            gpui_kit::hsla(0.0, 0.0, 1.0, 0.17)
         } else {
-            rgb(0x333333).into()
+            gpui_kit::hsla(0.0, 0.0, 1.0, 0.06)
         };
 
         let (format, dims, file_size) = match (self.current_path(), has) {
@@ -309,8 +306,8 @@ impl Viewer {
                         .bg(zoom_pill_bg)
                         .when(zoom_controls, |el| {
                             el.cursor_pointer()
-                                .hover(|style| style.bg(rgb(SURFACE_HOVER)))
-                                .active(|style| style.bg(rgb(SURFACE_ACTIVE)))
+                                .hover(|style| style.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.11)))
+                                .active(|style| style.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.17)))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.toggle_menu(MenuKind::Zoom, cx)
                                 }))
@@ -377,21 +374,16 @@ impl Viewer {
             .flex()
             .items_center()
             .justify_between()
-            .when(overlay, |el| {
+            .when(floating, |el| {
                 el.absolute().left_0().right_0().bottom_0().occlude()
             })
-            .when(!overlay, |el| el.bg(rgb(BOTTOM_BG)));
-        if overlay {
+            // Always keep the solid bar colour underneath; the frosted layer
+            // only paints where visible image pixels actually lie behind the
+            // toolbar, with no layout or colour switch while zooming.
+            .bg(rgb(BOTTOM_BG));
+        if floating {
             let bar_top = frost.map(|f| f.window_h - BOTTOM_H).unwrap_or(0.0);
-            bar = bar.child(frosted_backdrop(frost, bar_top, BOTTOM_H)).child(
-                div()
-                    .absolute()
-                    .left(px(0.))
-                    .right(px(0.))
-                    .top(px(0.))
-                    .h(px(1.))
-                    .bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.07)),
-            );
+            bar = bar.child(frosted_backdrop(frost, bar_top, BOTTOM_H));
         }
         bar.child(left)
             .child(center)

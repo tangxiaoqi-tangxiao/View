@@ -7,8 +7,8 @@ use gpui_kit::{
     AnyElement, App, AppContext, Bounds, ClickEvent, ClipboardItem, Context, DispatchPhase,
     ExternalPaths, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, ParentElement, PinchEvent, Pixels, Point,
-    Render, RenderImage, ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Window,
-    WindowControlArea, canvas, div, img, px, rgb,
+    Render, RenderImage, ScrollEvent, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, WindowControlArea, canvas, div, img, px, rgb,
 };
 use std::{
     cell::Cell,
@@ -24,6 +24,7 @@ use crate::geometry::*;
 use crate::imaging::*;
 use crate::model::*;
 use crate::theme::*;
+use crate::window_state;
 
 pub(crate) struct Viewer {
     pub(crate) focus_handle: FocusHandle,
@@ -39,6 +40,7 @@ pub(crate) struct Viewer {
     error: Option<String>,
     menu: Option<MenuKind>,
     info_open: bool,
+    info_histogram: Option<(std::sync::Arc<RenderImage>, std::sync::Arc<RenderImage>)>,
     strip_open: bool,
     slideshow: bool,
     slideshow_token: u64,
@@ -48,6 +50,7 @@ pub(crate) struct Viewer {
     ops: Vec<EditOp>,
     edit_token: u64,
     display_path: Option<PathBuf>,
+    displayed_ops: Vec<EditOp>,
     editing: bool,
     pan_drag: Option<(Point<Pixels>, f32, f32)>,
     slider_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -110,10 +113,17 @@ pub(crate) struct Viewer {
     /// fullscreen. Used to inset the long-strip scrollbar track so the
     /// toolbars can never cover the scrollbar thumb.
     canvas_under_bars: bool,
+    /// Keeps the window-bounds observer alive for as long as the window lives;
+    /// the callback saves the window's geometry whenever it changes.
+    _window_state_sub: Option<Subscription>,
 }
 
 impl Viewer {
-    pub(crate) fn new(cx: &mut Context<Self>, startup: Option<PathBuf>) -> Self {
+    pub(crate) fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        startup: Option<PathBuf>,
+    ) -> Self {
         let mut viewer = Self {
             focus_handle: cx.focus_handle(),
             files: Vec::new(),
@@ -128,6 +138,7 @@ impl Viewer {
             error: None,
             menu: None,
             info_open: false,
+            info_histogram: None,
             strip_open: false,
             slideshow: false,
             slideshow_token: 0,
@@ -137,6 +148,7 @@ impl Viewer {
             ops: Vec::new(),
             edit_token: 0,
             display_path: None,
+            displayed_ops: Vec::new(),
             editing: false,
             pan_drag: None,
             slider_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -171,7 +183,19 @@ impl Viewer {
             scale_factor: 1.0,
             fs_bars: false,
             canvas_under_bars: false,
+            _window_state_sub: None,
         };
+        // Remember size / position / maximized state across launches. Observing
+        // window bounds while the subscriber lives covers every resize, move
+        // and maximize; the close hook flushes the final geometry for closes
+        // that bypass the custom title bar (Alt+F4, taskbar, etc.).
+        viewer._window_state_sub = Some(cx.observe_window_bounds(window, |_, window, _| {
+            window_state::save_window(window);
+        }));
+        window.on_window_should_close(cx, |window, _| {
+            window_state::save_window(window);
+            true
+        });
         if let Some(path) = startup {
             if path.is_dir() {
                 if let Some(first) = first_image_in_dir(&path) {

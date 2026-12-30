@@ -10,12 +10,14 @@ impl Viewer {
     }
 
     pub(super) fn rotation_is_odd(&self) -> bool {
-        self.ops
-            .iter()
-            .filter(|op| matches!(op, EditOp::RotateRight | EditOp::RotateLeft))
-            .count()
-            % 2
-            == 1
+        self.display_path.is_some()
+            && self
+                .displayed_ops
+                .iter()
+                .filter(|op| matches!(op, EditOp::RotateRight | EditOp::RotateLeft))
+                .count()
+                % 2
+                == 1
     }
 
     pub(super) fn display_size(&self) -> (u32, u32) {

@@ -7,9 +7,7 @@ impl Render for Viewer {
         let viewport = window.viewport_size();
         let vw = f32::from(viewport.width);
         let vh = f32::from(viewport.height);
-        // The info panel also takes the right side in fullscreen, so the canvas
-        // (and the toolbar backdrop) stops at its edge there as well.
-        let cw = (vw - if self.info_open { INFO_W } else { 0.0 }).max(1.0);
+        let cw = vw.max(1.0);
         let strip_visible = !fullscreen && self.strip_open && self.files.len() > 1;
         let fit_ch = (vh
             - if fullscreen { 0.0 } else { TOP_H + BOTTOM_H }
@@ -30,26 +28,24 @@ impl Render for Viewer {
             self.fs_bars = false;
         }
         let fs_bars = fullscreen && self.fs_bars;
-        // While an image is zoomed in (and no film strip is open), the image
-        // canvas fills the window and the toolbars float over it as frosted
-        // translucent glass. Fit-to-window and unzoomed views keep solid bars.
-        // In fullscreen the canvas always fills the window and the toolbars,
-        // revealed together by hovering the top or bottom edge, float over it
-        // the same way.
-        let overlay = (!fullscreen
-            && !strip_visible
-            && self.has_image()
-            && (self.strip_mode || self.zoom.is_some_and(|z| z > fit + 0.0005)))
-            || fs_bars;
+        // Windowed mode always gives the canvas the whole window and lets the
+        // toolbars float over it (the only exception is while the bottom
+        // thumbnail strip is open, where the canvas sits between the bars).
+        // There is no layout switch while zooming: the bars keep their solid
+        // colour, and the frosted glass is painted pixel-by-pixel wherever
+        // visible image content really lies behind a bar, so it appears and
+        // grows continuously as the image is zoomed or panned under them.
+        // Fullscreen always has a full-window canvas too; its bars are revealed
+        // together by hovering the top or bottom edge.
+        let floating = !strip_visible;
         // Keep the long-strip scrollbar clear of the toolbars whenever the
-        // canvas runs underneath them: the windowed zoom / long-strip overlay
-        // (floating frosted bars) and fullscreen (canvas always full-window).
-        self.canvas_under_bars = overlay || fullscreen;
-        // Scrollbar track insets: the windowed overlay tools are always on
+        // canvas runs underneath them (windowed floating layout and fullscreen).
+        self.canvas_under_bars = floating;
+        // Scrollbar track insets: windowed floating toolbars are always on
         // screen, so reserve them; in fullscreen the bars only exist while
         // revealed by hovering an edge — otherwise the auto-hiding scrollbar
-        // runs nearly edge to edge. The solid-bar windowed layout already has
-        // the canvas between the bars and needs no inset.
+        // runs nearly edge to edge. The solid-bar layout with the thumbnail
+        // strip open already puts the canvas between the bars.
         let (bar_inset_top, bar_inset_bottom) = if fullscreen {
             if fs_bars {
                 (TOP_H, BOTTOM_H)
@@ -63,11 +59,7 @@ impl Render for Viewer {
         };
         self.strip_bar_inset_top = bar_inset_top;
         self.strip_bar_inset_bottom = bar_inset_bottom;
-        let ch = if overlay || fullscreen {
-            vh.max(1.0)
-        } else {
-            fit_ch
-        };
+        let ch = if floating { vh.max(1.0) } else { fit_ch };
         if (self.canvas_w - cw).abs() > 0.01
             || (self.canvas_h - ch).abs() > 0.01
             || (self.fit - fit).abs() > 0.0001
@@ -108,81 +100,82 @@ impl Render for Viewer {
             self.advance_strip_bar(window);
         }
 
-        // Frosted-glass toolbar backdrop: draw tiny blurred copies of whatever
-        // image content lies behind the top / bottom toolbars.
-        let frost: Option<BarFrost> = if overlay {
-            if self.strip_mode {
-                let mut layers: Vec<FrostLayer> = Vec::new();
-                if self.strip_dims_ready && self.strip_offsets.len() == self.files.len() + 1 {
-                    let page_w = self.strip_page_width();
-                    let page_left = self.strip_page_left();
-                    let view_top = self.strip_scroll;
-                    let view_bottom = self.strip_scroll + vh;
-                    let first = self
-                        .strip_offsets
-                        .partition_point(|&offset| offset <= view_top)
-                        .saturating_sub(1);
-                    for index in first..self.files.len() {
-                        let top = self.strip_offsets[index];
-                        if top > view_bottom {
-                            break;
-                        }
-                        let page_height =
-                            (self.strip_offsets[index + 1] - top - STRIP_PAGE_GAP).max(1.0);
-                        if top + page_height < view_top {
-                            continue;
-                        }
-                        let blur = self
-                            .strip_tiles
-                            .get(&self.files[index])
-                            .and_then(|entry| entry.blur.clone());
-                        if let Some(image) = blur {
-                            layers.push(FrostLayer {
-                                image,
-                                left: page_left,
-                                top_window: top - self.strip_scroll,
-                                width: page_w,
-                                height: page_height,
-                            });
+        // Frosted-glass toolbar layer: tiny pre-tinted blurred copies of the
+        // image, drawn only where visible image pixels are behind the bars.
+        let frost: Option<BarFrost> =
+            if self.info_open || (!strip_visible && (!fullscreen || fs_bars)) {
+                if self.strip_mode {
+                    let mut layers: Vec<FrostLayer> = Vec::new();
+                    if self.strip_dims_ready && self.strip_offsets.len() == self.files.len() + 1 {
+                        let page_w = self.strip_page_width();
+                        let page_left = self.strip_page_left();
+                        let view_top = self.strip_scroll;
+                        let view_bottom = self.strip_scroll + vh;
+                        let first = self
+                            .strip_offsets
+                            .partition_point(|&offset| offset <= view_top)
+                            .saturating_sub(1);
+                        for index in first..self.files.len() {
+                            let top = self.strip_offsets[index];
+                            if top > view_bottom {
+                                break;
+                            }
+                            let page_height =
+                                (self.strip_offsets[index + 1] - top - STRIP_PAGE_GAP).max(1.0);
+                            if top + page_height < view_top {
+                                continue;
+                            }
+                            let blur = self
+                                .strip_tiles
+                                .get(&self.files[index])
+                                .and_then(|entry| entry.blur.clone());
+                            if let Some(image) = blur {
+                                layers.push(FrostLayer {
+                                    image,
+                                    left: page_left,
+                                    top_window: top - self.strip_scroll,
+                                    width: page_w,
+                                    height: page_height,
+                                });
+                            }
                         }
                     }
-                }
-                if layers.is_empty() {
-                    None
-                } else {
-                    Some(BarFrost {
-                        layers,
-                        canvas_w: cw,
-                        window_h: vh,
-                    })
-                }
-            } else {
-                self.shown_path()
-                    .and_then(|path| self.images.get(&path))
-                    .and_then(|entry| entry.blur.clone())
-                    .map(|blur| {
-                        let (w, h) = self.display_size();
-                        let z = self.effective_zoom();
-                        let width = w as f32 * z;
-                        let height = h as f32 * z;
-                        let center_x = cw / 2.0 + self.pan_x;
-                        let center_y = ch / 2.0 + self.pan_y;
-                        BarFrost {
-                            layers: vec![FrostLayer {
-                                image: blur,
-                                left: center_x - width / 2.0,
-                                top_window: center_y - height / 2.0,
-                                width,
-                                height,
-                            }],
+                    if layers.is_empty() {
+                        None
+                    } else {
+                        Some(BarFrost {
+                            layers,
                             canvas_w: cw,
                             window_h: vh,
-                        }
-                    })
-            }
-        } else {
-            None
-        };
+                        })
+                    }
+                } else {
+                    self.shown_path()
+                        .and_then(|path| self.images.get(&path))
+                        .and_then(|entry| entry.blur.clone())
+                        .map(|blur| {
+                            let (w, h) = self.display_size();
+                            let z = self.effective_zoom();
+                            let width = w as f32 * z;
+                            let height = h as f32 * z;
+                            let center_x = cw / 2.0 + self.pan_x;
+                            let center_y = ch / 2.0 + self.pan_y;
+                            BarFrost {
+                                layers: vec![FrostLayer {
+                                    image: blur,
+                                    left: center_x - width / 2.0,
+                                    top_window: center_y - height / 2.0,
+                                    width,
+                                    height,
+                                }],
+                                canvas_w: cw,
+                                window_h: vh,
+                            }
+                        })
+                }
+            } else {
+                None
+            };
 
         // Once the display gets big enough that the cached proxy would look
         // soft, decode a higher resolution copy in the background.
@@ -248,9 +241,10 @@ impl Render for Viewer {
                         .flex_1()
                         .min_h(px(0.))
                         .w_full()
+                        .relative()
                         .child(self.render_canvas(cx))
                         .when(self.info_open, |el| {
-                            el.child(self.render_info_panel(cx, true))
+                            el.child(self.render_info_panel(cx, true, cw, ch, frost.as_ref()))
                         }),
                 )
                 .when(fs_bars, |el| {
@@ -259,26 +253,19 @@ impl Render for Viewer {
                 .when(fs_bars, |el| {
                     el.child(self.render_bottom_bar(cx, true, frost.as_ref(), true))
                 });
-        } else if overlay {
+        } else if floating {
             root = root
                 .child(
                     div()
                         .flex()
-                        .flex_col()
                         .flex_1()
                         .min_h(px(0.))
                         .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_1()
-                                .min_h(px(0.))
-                                .w_full()
-                                .child(self.render_canvas(cx))
-                                .when(self.info_open, |el| {
-                                    el.child(self.render_info_panel(cx, true))
-                                }),
-                        ),
+                        .relative()
+                        .child(self.render_canvas(cx))
+                        .when(self.info_open, |el| {
+                            el.child(self.render_info_panel(cx, true, cw, ch, frost.as_ref()))
+                        }),
                 )
                 .child(self.render_top_bar(window, cx, true, frost.as_ref()))
                 .child(self.render_bottom_bar(cx, true, frost.as_ref(), false));
@@ -291,9 +278,10 @@ impl Render for Viewer {
                         .flex_1()
                         .min_h(px(0.))
                         .w_full()
+                        .relative()
                         .child(self.render_canvas(cx))
                         .when(self.info_open, |el| {
-                            el.child(self.render_info_panel(cx, false))
+                            el.child(self.render_info_panel(cx, false, cw, ch, frost.as_ref()))
                         }),
                 )
                 .when(strip_visible, |el| el.child(self.render_strip(cx)))

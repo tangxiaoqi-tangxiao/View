@@ -1,37 +1,223 @@
 use super::*;
+use gpui_kit::{Div, ObjectFit, StyledImage, hsla, relative};
 
 impl Viewer {
     pub(super) fn render_info_panel(
         &mut self,
         cx: &mut Context<Self>,
         overlay: bool,
+        canvas_width: f32,
+        canvas_height: f32,
+        frost: Option<&BarFrost>,
     ) -> AnyElement {
-        let has = self.has_image();
         let path = self.current_path().cloned();
-        let mut panel = div()
-            .w(px(INFO_W))
-            .h_full()
-            .flex_shrink_0()
+        let can_copy = path.is_some() && !self.strip_mode;
+        let mut body = div()
+            .id("info-content")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .px(px(20.))
+            .pb(px(20.))
             .flex()
             .flex_col()
-            .bg(rgb(0x252525))
-            .border_l_1()
-            .border_color(rgb(0x343434))
-            .overflow_hidden()
-            .when(overlay, |el| el.pt(px(TOP_H)))
+            .gap(px(12.))
             .child(
                 div()
                     .flex()
-                    .items_center()
                     .justify_between()
-                    .pl(px(20.))
-                    .pr(px(10.))
-                    .pt(px(12.))
+                    .py(px(9.))
+                    .child(info_action(
+                        "info-copy",
+                        IconName::Copy,
+                        "复制路径",
+                        can_copy,
+                        cx.listener(|this, _, _, cx| this.copy_path(cx)),
+                    ))
+                    .child(info_action(
+                        "info-location",
+                        IconName::FolderOpen,
+                        "打开位置",
+                        path.is_some(),
+                        cx.listener(|this, _, _, cx| {
+                            if let Some(path) = this.current_path().cloned() {
+                                cx.reveal_path(&path);
+                            }
+                        }),
+                    )),
+            )
+            .child(div().h(px(1.)).flex_shrink_0().bg(hsla(0., 0., 1., 0.09)));
+
+        if self.strip_mode {
+            body = body.child(info_section(
+                "长条阅读",
+                format!(
+                    "共 {} 张 · {:.0}%",
+                    self.files.len(),
+                    self.strip_effective_zoom() * 100.
+                ),
+            ));
+        }
+        if let Some(path) = path {
+            let metadata = path.metadata().ok();
+            let (w, h) = self.display_size();
+            let filename = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            body = body.child(info_section("文件名", filename));
+            if let Some(date) = metadata
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|time| jiff::Timestamp::try_from(time).ok())
+            {
+                let local = date.to_zoned(jiff::tz::TimeZone::system());
+                body = body.child(info_section(
+                    "修改日期和时间",
+                    local.strftime("%Y年%m月%d日  %H:%M").to_string(),
+                ));
+            }
+            let mut size = div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(info_heading("大小信息"));
+            if w > 0 && h > 0 && !self.strip_mode {
+                size = size.child(div().text_size(px(13.)).child(format!("{w} × {h} 像素")));
+            }
+            if let Some(metadata) = metadata {
+                size = size.child(div().text_size(px(13.)).child(format_bytes(metadata.len())));
+            }
+            body = body.child(size);
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(info_heading("源和文件夹位置"))
                     .child(
                         div()
-                            .text_size(px(16.))
+                            .text_size(px(13.))
+                            .text_color(rgb(TEXT_MUTED))
+                            .child("此电脑"),
+                    )
+                    .child(
+                        div().text_size(px(13.)).text_color(rgb(ACCENT)).child(
+                            path.parent()
+                                .map(|dir| dir.display().to_string())
+                                .unwrap_or_default(),
+                        ),
+                    )
+                    .child(
+                        div().text_size(px(13.)).text_color(rgb(ACCENT)).child(
+                            path.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned(),
+                        ),
+                    ),
+            );
+
+            if !self.strip_mode {
+                let source = self
+                    .shown_path()
+                    .and_then(|shown| self.images.get(&shown))
+                    .and_then(|entry| entry.base.clone().or_else(|| entry.hd.clone()));
+                let chart = source.and_then(|source| {
+                    if self
+                        .info_histogram
+                        .as_ref()
+                        .is_none_or(|(cached, _)| !std::sync::Arc::ptr_eq(cached, &source))
+                    {
+                        self.info_histogram = Some((source.clone(), rgb_histogram(&source)?));
+                    }
+                    self.info_histogram.as_ref().map(|(_, chart)| chart.clone())
+                });
+                body = body.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(info_heading("颜色直方图"))
+                        .child(
+                            div()
+                                .h(px(120.))
+                                .flex_shrink_0()
+                                .rounded(px(6.))
+                                .overflow_hidden()
+                                .bg(hsla(0., 0., 1., 0.05))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(match chart {
+                                    Some(chart) => img(chart)
+                                        .size_full()
+                                        .object_fit(ObjectFit::Fill)
+                                        .into_any_element(),
+                                    None => div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(TEXT_MUTED))
+                                        .child("暂无颜色数据")
+                                        .into_any_element(),
+                                }),
+                        ),
+                );
+            }
+            if !self.ops.is_empty() {
+                body = body.child(info_section("编辑", "有未保存的更改".into()));
+            }
+        } else {
+            body = body.child(info_section("图片", "打开图片后查看文件详情".into()));
+        }
+
+        let top = if overlay { TOP_H + 10. } else { 10. };
+        let bottom = if overlay { BOTTOM_H + 10. } else { 10. };
+        let width = INFO_W.min(canvas_width * 0.92);
+        let height = (canvas_height - top - bottom).max(1.);
+        let backdrop = frost
+            .and_then(|frost| info_frost(frost, canvas_width - 8. - width, top, width, height));
+        div()
+            .absolute()
+            .right(px(8.))
+            .top(px(top))
+            .bottom(px(bottom))
+            .w(px(INFO_W))
+            .max_w(relative(0.92))
+            .occlude()
+            .flex()
+            .flex_col()
+            .rounded(px(10.))
+            .shadow_lg()
+            .bg(rgb(0x252525))
+            .overflow_hidden()
+            .when_some(backdrop, |panel, backdrop| {
+                panel.child(
+                    img(backdrop)
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .rounded(px(10.))
+                        .object_fit(ObjectFit::Fill),
+                )
+            })
+            .child(
+                div()
+                    .relative()
+                    .rounded_t(px(10.))
+                    .h(px(48.))
+                    .flex_shrink_0()
+                    .px(px(14.))
+                    .bg(hsla(0., 0., 1., 0.05))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .pl(px(6.))
+                            .text_size(px(17.))
                             .font_semibold()
-                            .text_color(rgb(0xF2F1F0))
                             .child("信息"),
                     )
                     .child(self.icon_btn(
@@ -39,201 +225,19 @@ impl Viewer {
                         IconName::X,
                         "关闭信息面板",
                         true,
-                        30.,
-                        30.,
-                        16.,
+                        28.,
+                        28.,
+                        15.,
                         false,
                         cx.listener(|this, _, _, cx| {
                             this.info_open = false;
                             cx.notify();
                         }),
                     )),
-            );
-
-        if self.strip_mode {
-            let folder = self
-                .current_path()
-                .and_then(|p| p.parent())
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            let count = self.files.len();
-            let ready = self.strip_dims_ready;
-            let total_h = self.strip_total_h;
-            let width = self.strip_page_width();
-            let zoom_pct = self.strip_effective_zoom() * 100.0;
-            let width_label = if self.strip_zoom.is_none() {
-                format!("适合宽度（{zoom_pct:.0}%，每张 {width:.0} 像素宽）")
-            } else {
-                format!("{zoom_pct:.0}%（每张 {width:.0} 像素宽）")
-            };
-            let position = if ready && count > 0 {
-                format!(
-                    "第 {} 张附近",
-                    self.strip_index_at(self.strip_scroll + self.canvas_h * 0.5) + 1
-                )
-            } else {
-                "—".to_string()
-            };
-            panel = panel
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(9.))
-                        .px(px(20.))
-                        .pt(px(14.))
-                        .child(info_row("模式", "长条阅读（连续滚动）".into()))
-                        .child(info_row("图片", format!("共 {count} 张")))
-                        .child(info_row("位置", position))
-                        .child(info_row("宽度", width_label))
-                        .child(info_row(
-                            "长度",
-                            if ready {
-                                format!("{total_h:.0} 像素")
-                            } else {
-                                "正在计算…".into()
-                            },
-                        ))
-                        .child(info_row("间距", format!("{STRIP_PAGE_GAP:.0} 像素")))
-                        .child(info_row("文件夹", folder)),
-                )
-                .child(
-                    div()
-                        .px(px(20.))
-                        .pt(px(16.))
-                        .text_size(px(12.5))
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("滚轮或方向键上下滚动，标题保持固定；按 L 或 Esc 回到普通看图。"),
-                );
-            return panel.into_any_element();
-        }
-
-        if has {
-            if let Some(path) = path {
-                let (w, h) = self.display_size();
-                let bytes = path.metadata().map(|m| m.len()).unwrap_or(0);
-                let ext = path
-                    .extension()
-                    .map(|e| e.to_string_lossy().to_uppercase())
-                    .unwrap_or_default();
-                let folder = path
-                    .parent()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default();
-                let position = format!("{} / {}", self.index + 1, self.files.len());
-                let zoom = if self.strip_mode {
-                    "适合宽度".to_string()
-                } else {
-                    format!("{:.0}%", self.effective_zoom() * 100.0)
-                };
-                let preview = self
-                    .shown_path()
-                    .and_then(|shown| self.images.get(&shown))
-                    .and_then(|entry| entry.base.clone().or_else(|| entry.hd.clone()));
-                let preview_el: AnyElement = match preview {
-                    Some(proxy) => {
-                        let size = proxy.size(0);
-                        let iw = size.width.0.max(1) as f32;
-                        let ih = size.height.0.max(1) as f32;
-                        let scale = (268.0 / iw).min(134.0 / ih).min(1.0);
-                        img(proxy)
-                            .w(px(iw * scale))
-                            .h(px(ih * scale))
-                            .into_any_element()
-                    }
-                    None => div()
-                        .text_size(px(12.))
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("正在加载预览…")
-                        .into_any_element(),
-                };
-
-                panel = panel.child(
-                    div()
-                        .mx(px(16.))
-                        .mt(px(10.))
-                        .h(px(150.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(8.))
-                        .bg(rgb(0x1B1B1B))
-                        .overflow_hidden()
-                        .child(preview_el),
-                );
-
-                panel = panel
-                    .child(
-                        div()
-                            .px(px(20.))
-                            .pt(px(12.))
-                            .text_size(px(15.))
-                            .font_medium()
-                            .text_color(rgb(0xF2F1F0))
-                            .child(self.filename()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(9.))
-                            .px(px(20.))
-                            .pt(px(14.))
-                            .child(info_row(
-                                "格式",
-                                if ext.is_empty() { "未知".into() } else { ext },
-                            ))
-                            .child(info_row("尺寸", format!("{w} × {h} 像素")))
-                            .child(info_row(
-                                "大小",
-                                format!("{}（{bytes} 字节）", format_bytes(bytes)),
-                            ))
-                            .child(info_row("缩放", zoom))
-                            .child(info_row("位置", position))
-                            .child(info_row("文件夹", folder)),
-                    );
-
-                if !self.ops.is_empty() {
-                    panel = panel.child(
-                        div()
-                            .mx(px(20.))
-                            .mt(px(16.))
-                            .px(px(12.))
-                            .py(px(9.))
-                            .rounded(px(6.))
-                            .bg(rgb(0x2E2B24))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                Icon::new(IconName::Pencil)
-                                    .size(px(15.))
-                                    .text_color(rgb(ACCENT)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(12.5))
-                                    .text_color(rgb(0xE2C9A4))
-                                    .child("已有未保存的编辑，使用「编辑 → 另存为」保存。"),
-                            ),
-                    );
-                }
-            }
-        } else {
-            panel = panel.child(
-                div()
-                    .px(px(20.))
-                    .pt(px(16.))
-                    .text_size(px(13.))
-                    .text_color(rgb(TEXT_MUTED))
-                    .child("打开一张图片后，这里会显示它的格式、尺寸、大小和位置。"),
-            );
-        }
-
-        panel.into_any_element()
+            )
+            .child(body)
+            .into_any_element()
     }
-
     pub(super) fn render_strip(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let count = self.files.len();
         let (start, end) = if count <= 80 {
@@ -336,7 +340,7 @@ impl Viewer {
                     .border_2()
                     .border_color(rgb(if selected { ACCENT } else { 0x242424 }))
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(0x303030)))
+                    .hover(|style| style.bg(hsla(0., 0., 1., 0.05)))
                     .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to(index, cx)))
                     .child(thumb_el),
@@ -463,4 +467,157 @@ impl Viewer {
             )
             .into_any_element()
     }
+}
+
+fn info_heading(label: &'static str) -> Div {
+    div()
+        .text_size(px(14.))
+        .font_semibold()
+        .text_color(rgb(0xF2F1F0))
+        .child(label)
+}
+
+fn info_section(label: &'static str, value: String) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(info_heading(label))
+        .child(
+            div()
+                .text_size(px(13.))
+                .text_color(rgb(0xD5D3D0))
+                .child(value),
+        )
+}
+
+fn info_action(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    enabled: bool,
+    handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex_1()
+        .py(px(7.))
+        .rounded(px(6.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(5.))
+        .text_size(px(12.))
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(|s| s.bg(hsla(0., 0., 1., 0.09)))
+                .on_click(handler)
+        })
+        .when(!enabled, |el| el.text_color(rgb(TEXT_MUTED)))
+        .child(Icon::new(icon).size(px(16.)))
+        .child(label)
+        .into_any_element()
+}
+
+fn rgb_histogram(source: &RenderImage) -> Option<std::sync::Arc<RenderImage>> {
+    let bytes = source.as_bytes(0)?;
+    let mut bins = [[0u64; 256]; 4];
+    for pixel in bytes
+        .chunks_exact(4)
+        .step_by((bytes.len() / 4 / 150_000).max(1))
+    {
+        let luma =
+            (54 * u32::from(pixel[2]) + 183 * u32::from(pixel[1]) + 19 * u32::from(pixel[0])) / 256;
+        bins[3][luma as usize] += u64::from(pixel[3]);
+        for channel in 0..3 {
+            bins[channel][pixel[2 - channel] as usize] += u64::from(pixel[3]);
+        }
+    }
+    let peak = (*bins.iter().flatten().max()?).max(1) as f32;
+    let colors = [
+        [255, 105, 96],
+        [107, 222, 141],
+        [80, 170, 255],
+        [145, 145, 145],
+    ];
+    let mut chart = image::RgbaImage::new(256, 110);
+    for x in 0..256 {
+        for y in 0..110 {
+            let mut rgba = [0u8; 4];
+            for channel in [3, 0, 1, 2] {
+                let count = bins[channel][x];
+                if count == 0 {
+                    continue;
+                }
+                let top = 108 - ((count as f32 / peak) * 103.) as u32;
+                if y >= top {
+                    for (dst, value) in rgba[..3].iter_mut().zip(colors[channel]) {
+                        *dst = (*dst).max(value);
+                    }
+                    rgba[3] = rgba[3].max(if y == top { 230 } else { 80 });
+                }
+            }
+            chart.put_pixel(x as u32, y, image::Rgba(rgba));
+        }
+    }
+    Some(dynamic_to_render_image(image::DynamicImage::ImageRgba8(
+        chart,
+    )))
+}
+
+fn info_frost(
+    frost: &BarFrost,
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+) -> Option<std::sync::Arc<RenderImage>> {
+    let mut chart = image::RgbaImage::from_pixel(
+        (width / 4.).ceil() as u32,
+        (height / 4.).ceil() as u32,
+        image::Rgba([37, 37, 37, 255]),
+    );
+    let step_x = width / chart.width() as f32;
+    let step_y = height / chart.height() as f32;
+    let mut visible = false;
+    for layer in &frost.layers {
+        let bytes = layer.image.as_bytes(0)?;
+        let size = layer.image.size(0);
+        let (sw, sh) = (size.width.0 as usize, size.height.0 as usize);
+        if sw == 0 || sh == 0 {
+            continue;
+        }
+        for (x, y, pixel) in chart.enumerate_pixels_mut() {
+            let u = (left + (x as f32 + 0.5) * step_x - layer.left) / layer.width;
+            let v = (top + (y as f32 + 0.5) * step_y - layer.top_window) / layer.height;
+            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                continue;
+            }
+            let sx = (u * sw as f32 - 0.5).clamp(0., (sw - 1) as f32);
+            let sy = (v * sh as f32 - 0.5).clamp(0., (sh - 1) as f32);
+            let (x0, y0) = (sx as usize, sy as usize);
+            let fx = sx - x0 as f32;
+            let fy = sy - y0 as f32;
+            let mut alpha = 0.;
+            let mut rgb = [0.; 3];
+            for (row, wy) in [(y0, 1. - fy), ((y0 + 1).min(sh - 1), fy)] {
+                for (col, wx) in [(x0, 1. - fx), ((x0 + 1).min(sw - 1), fx)] {
+                    let offset = (row * sw + col) * 4;
+                    if let Some(sample) = bytes.get(offset..offset + 4) {
+                        let weight = wx * wy * f32::from(sample[3]) / 255.;
+                        alpha += weight;
+                        for channel in 0..3 {
+                            rgb[channel] += f32::from(sample[2 - channel]) * weight;
+                        }
+                    }
+                }
+            }
+            visible |= alpha > 0.;
+            for channel in 0..3 {
+                pixel[channel] =
+                    (f32::from(pixel[channel]) * (1. - alpha) + rgb[channel]).round() as u8;
+            }
+        }
+    }
+    visible.then(|| dynamic_to_render_image(image::DynamicImage::ImageRgba8(chart)))
 }

@@ -37,6 +37,9 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
       - name: Build and package
         id: package
         run: |
@@ -46,7 +49,10 @@ jobs:
             ./scripts/package.ps1 -Online
           }
           $zip = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
+          $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer was not produced' }
           "zip=$($zip.FullName)" >> $env:GITHUB_OUTPUT
+          "setup=$($setup.FullName)" >> $env:GITHUB_OUTPUT
           "name=$($zip.BaseName)" >> $env:GITHUB_OUTPUT
 
       - name: Upload artifact
@@ -55,6 +61,7 @@ jobs:
           name: ${{ steps.package.outputs.name }}
           path: |
             dist/*.zip
+            dist/*.exe
             dist/*.sha256
           if-no-files-found: error
 
@@ -65,6 +72,7 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $zip = "${{ steps.package.outputs.zip }}"
+          $setup = "${{ steps.package.outputs.setup }}"
           # The workspace is a source archive without .git, so tell gh which
           # repository to use explicitly instead of relying on git remotes.
-          gh release create $tag $zip "$zip.sha256" --repo "${{ github.repository }}" --title "View $tag" --generate-notes
+          gh release create $tag $zip "$zip.sha256" $setup "$setup.sha256" --repo "${{ github.repository }}" --title "View $tag" --generate-notes

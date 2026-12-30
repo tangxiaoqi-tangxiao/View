@@ -6,6 +6,13 @@ impl Viewer {
         self.image_access += 1;
         let stamp = self.image_access;
         let key = path.to_path_buf();
+        let edit_source = if self.display_path.as_deref() == Some(path) {
+            self.current_path()
+                .cloned()
+                .map(|src| (src, self.displayed_ops.clone()))
+        } else {
+            None
+        };
         let entry = self.images.entry(key.clone()).or_default();
         entry.last_used = stamp;
         let skip = match level {
@@ -31,7 +38,11 @@ impl Viewer {
             let want_blur = level == ImgLevel::Base;
             let result = cx
                 .background_spawn(async move {
-                    decode_image_for_display(&job_path, Some(max_edge), want_blur)
+                    if let Some((src, ops)) = edit_source {
+                        edit_preview(&src, None, &ops, max_edge, want_blur)
+                    } else {
+                        decode_image_for_display(&job_path, Some(max_edge), want_blur)
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

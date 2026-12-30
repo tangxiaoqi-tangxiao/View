@@ -1,7 +1,7 @@
 pub(crate) const TOP_H: f32 = 48.0;
 pub(crate) const BOTTOM_H: f32 = 46.0;
 pub(crate) const STRIP_H: f32 = 96.0;
-pub(crate) const INFO_W: f32 = 300.0;
+pub(crate) const INFO_W: f32 = 338.0;
 pub(crate) const MAX_ZOOM: f32 = 8.0;
 pub(crate) const MIN_ZOOM: f32 = 0.02;
 pub(crate) const WINDOW_BTN_W: f32 = 46.0;
@@ -72,11 +72,6 @@ pub(crate) const MIN_USER_ZOOM: f32 = 0.1;
 
 pub(crate) const BG: u32 = 0x202020;
 pub(crate) const BOTTOM_BG: u32 = 0x282727;
-pub(crate) const SURFACE: u32 = 0x2C2D2D;
-pub(crate) const SURFACE_HOVER: u32 = 0x383938;
-pub(crate) const SURFACE_ACTIVE: u32 = 0x454646;
-pub(crate) const BTN_HOVER: u32 = 0x323232;
-pub(crate) const BTN_ACTIVE: u32 = 0x3E3E3E;
 pub(crate) const TEXT: u32 = 0xF3F2F1;
 pub(crate) const TEXT_DIM: u32 = 0xDCDBDA;
 pub(crate) const TEXT_MUTED: u32 = 0x9A9998;

@@ -1,31 +1,42 @@
+// Release builds are GUI-only: without this Windows starts view.exe with a
+// console window, which flashes up whenever an image is opened via Explorer
+// or a file association. Debug builds keep the console for diagnostics.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod geometry;
 mod imaging;
 mod model;
 mod theme;
 mod viewer;
+mod window_state;
 
 #[cfg(test)]
 mod tests;
 
 use gpui_kit::assets::AllAssets;
-use gpui_kit::{App, AppContext, Bounds, TaskExt, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{App, AppContext, TaskExt, WindowOptions, px, size};
 use imaging::window_icon;
 use std::{env, path::PathBuf};
 use viewer::Viewer;
 
 fn main() {
     let startup = env::args_os().nth(1).map(PathBuf::from);
+    // Restore the size, position and maximized state of the last session.
+    let saved_window = window_state::load();
     gpui_kit::application()
         .with_assets(AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
-            let bounds = Bounds::centered(None, size(px(1280.), px(780.)), cx);
+            let window_bounds = window_state::initial_bounds(saved_window, cx);
             let startup_path = startup.clone();
             gpui_kit::open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(960.), px(600.))),
+                    window_bounds: Some(window_bounds),
+                    window_min_size: Some(size(
+                        px(window_state::MIN_WIDTH),
+                        px(window_state::MIN_HEIGHT),
+                    )),
                     icon: window_icon(),
                     titlebar: Some(gpui_kit::TitlebarOptions {
                         title: Some("View".into()),
@@ -36,7 +47,7 @@ fn main() {
                 },
                 cx,
                 move |window, cx| {
-                    let viewer = cx.new(|cx| Viewer::new(cx, startup_path.clone()));
+                    let viewer = cx.new(|cx| Viewer::new(window, cx, startup_path.clone()));
                     let focus = viewer.read(cx).focus_handle.clone();
                     window.focus(&focus, cx);
                     viewer

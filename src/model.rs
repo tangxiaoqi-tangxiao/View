@@ -127,8 +127,9 @@ pub(crate) enum ImgLevel {
 #[derive(Default)]
 pub(crate) struct ImageEntry {
     pub(crate) base: Option<Arc<RenderImage>>,
-    /// Tiny stretched copy of `base` used as the frosted-glass backdrop of
-    /// the toolbars while an image is zoomed.
+    /// Tiny stretched, dark-tinted blurred copy of `base` used as the
+    /// frosted-glass layer of the toolbars. Its alpha follows the image, so
+    /// transparent pixels paint nothing over the solid toolbar background.
     pub(crate) blur: Option<Arc<RenderImage>>,
     pub(crate) hd: Option<Arc<RenderImage>>,
     pub(crate) thumb: Option<Arc<RenderImage>>,
@@ -164,8 +165,8 @@ pub(crate) struct StripEntry {
     /// the original image is narrower).
     pub(crate) decoded_w: u32,
     pub(crate) tiles: Option<Vec<Arc<RenderImage>>>,
-    /// Tiny blurred copy of the whole page for frosted-glass toolbar backdrops
-    /// in long-strip mode.
+    /// Tiny blurred, dark-tinted copy of the whole page for the frosted-glass
+    /// toolbar layer in long-strip mode (alpha preserved).
     pub(crate) blur: Option<Arc<RenderImage>>,
     pub(crate) pending: bool,
     pub(crate) failed: bool,

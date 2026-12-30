@@ -6,6 +6,7 @@ use crate::imaging::{
     decode_static_oriented, decode_strip_tiles, decode_svg, read_oriented_dimensions,
 };
 use crate::theme::{BOTTOM_H, STRIP_BAR_IDLE_DELAY, STRIP_BAR_MARGIN, TOP_H};
+use crate::window_state::{SavedWindow, WorkArea, fit_to_displays, parse, serialize};
 
 /// Screen position of an image point (relative to the image centre) for a
 /// canvas centre `center`, pan offset and zoom.
@@ -321,5 +322,127 @@ fn bmp_with_all_zero_alpha_is_shown_opaque() {
         rgba.get_pixel(1, 1).0,
         [0xC0, 0x60, 0x30, 0xFF],
         "colours kept, alpha forced opaque"
+    );
+}
+
+#[test]
+fn window_state_round_trips_and_rejects_garbage() {
+    let saved = SavedWindow {
+        x: -120.0,
+        y: 48.0,
+        width: 1100.0,
+        height: 720.0,
+        maximized: true,
+    };
+    assert_eq!(parse(&serialize(&saved)), Some(saved));
+
+    // Missing fields, non-finite values and zero sizes are all rejected.
+    assert_eq!(parse(""), None);
+    assert_eq!(parse("x=10\ny=10\nwidth=800"), None);
+    assert_eq!(parse("x=NaN\ny=10\nwidth=800\nheight=600"), None);
+    assert_eq!(parse("x=10\ny=10\nwidth=0\nheight=600\nmaximized=0"), None);
+
+    let without_flag = parse("x=10\ny=20\nwidth=1000\nheight=700").unwrap();
+    assert!(!without_flag.maximized);
+}
+
+#[test]
+fn window_state_stays_on_the_display_it_was_placed_on() {
+    let primary = WorkArea {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1040.0,
+    };
+    let secondary = WorkArea {
+        x: 1920.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1040.0,
+    };
+    let saved = SavedWindow {
+        x: 2200.0,
+        y: 120.0,
+        width: 1200.0,
+        height: 800.0,
+        maximized: false,
+    };
+    let fit = fit_to_displays(saved, &[primary, secondary], primary);
+    assert_eq!(fit, saved);
+}
+
+#[test]
+fn window_state_centres_window_when_its_monitor_is_gone() {
+    let primary = WorkArea {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1040.0,
+    };
+    let saved = SavedWindow {
+        x: 4200.0,
+        y: 120.0,
+        width: 1200.0,
+        height: 800.0,
+        maximized: true,
+    };
+    let fit = fit_to_displays(saved, &[primary], primary);
+    assert_eq!(
+        fit,
+        SavedWindow {
+            x: 360.0,
+            y: 120.0,
+            width: 1200.0,
+            height: 800.0,
+            maximized: true,
+        }
+    );
+}
+
+#[test]
+fn window_state_clamps_oversized_and_partly_offscreen_windows() {
+    let primary = WorkArea {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1040.0,
+    };
+    let oversized = SavedWindow {
+        x: 100.0,
+        y: 100.0,
+        width: 2600.0,
+        height: 1600.0,
+        maximized: false,
+    };
+    let fit = fit_to_displays(oversized, &[primary], primary);
+    assert_eq!((fit.x, fit.y), (0.0, 0.0));
+    assert_eq!((fit.width, fit.height), (1920.0, 1040.0));
+
+    let partly_offscreen = SavedWindow {
+        x: -80.0,
+        y: -40.0,
+        width: 1200.0,
+        height: 800.0,
+        maximized: false,
+    };
+    let fit = fit_to_displays(partly_offscreen, &[primary], primary);
+    assert_eq!((fit.x, fit.y), (0.0, 0.0));
+    assert_eq!((fit.width, fit.height), (1200.0, 800.0));
+}
+
+#[test]
+fn window_state_does_not_restore_fullscreen() {
+    use gpui_kit::{Bounds, WindowBounds, point, px, size};
+
+    let bounds = Bounds::new(point(px(10.0), px(20.0)), size(px(1000.0), px(700.0)));
+    assert!(SavedWindow::from_window_bounds(WindowBounds::Fullscreen(bounds)).is_none());
+
+    let windowed = SavedWindow::from_window_bounds(WindowBounds::Windowed(bounds)).unwrap();
+    assert!(!windowed.maximized);
+    let maximized = SavedWindow::from_window_bounds(WindowBounds::Maximized(bounds)).unwrap();
+    assert!(maximized.maximized);
+    assert_eq!(
+        (maximized.x, maximized.y, maximized.width, maximized.height),
+        (10.0, 20.0, 1000.0, 700.0)
     );
 }

@@ -16,23 +16,18 @@ impl Viewer {
         icon: Option<Icon>,
         caret: bool,
         active: bool,
-        overlay: bool,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        let (rest_bg, hover_bg, active_bg): (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) =
-            if overlay {
-                (
-                    gpui_kit::hsla(0.0, 0.0, 1.0, 0.10),
-                    gpui_kit::hsla(0.0, 0.0, 1.0, 0.17),
-                    gpui_kit::hsla(0.0, 0.0, 1.0, 0.24),
-                )
-            } else {
-                (
-                    rgb(SURFACE).into(),
-                    rgb(SURFACE_HOVER).into(),
-                    rgb(SURFACE_ACTIVE).into(),
-                )
-            };
+        // Translucent white pills blend with whatever is behind them: over
+        // the solid bar they come out as the usual neutral grey, and over a
+        // frosted (image-covered) part of the bar they turn into a warm glass
+        // highlight instead of an opaque grey block. Same style at all zoom
+        // levels, so nothing switches while the image moves under the bars.
+        let (rest_bg, hover_bg, active_bg): (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) = (
+            gpui_kit::hsla(0.0, 0.0, 1.0, 0.06),
+            gpui_kit::hsla(0.0, 0.0, 1.0, 0.11),
+            gpui_kit::hsla(0.0, 0.0, 1.0, 0.17),
+        );
         div()
             .id(id)
             .h(px(36.))
@@ -88,24 +83,25 @@ impl Viewer {
             .justify_center()
             .rounded(px(6.))
             .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx));
-        base.when(active, |el| el.bg(rgb(BTN_ACTIVE)))
+        base.when(active, |el| el.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.135)))
             .when(enabled, |el| {
                 el.cursor_pointer()
-                    .hover(|style| style.bg(rgb(BTN_HOVER)))
-                    .active(|style| style.bg(rgb(BTN_ACTIVE)))
+                    .hover(|style| style.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.08)))
+                    .active(|style| style.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.135)))
                     .on_click(on_click)
             })
-            .child(
-                Icon::new(icon)
-                    .size(px(icon_size))
-                    .text_color(rgb(if !enabled {
-                        TEXT_DISABLED
-                    } else if active {
-                        0xFFFFFF
-                    } else {
-                        0xF2F1F0
-                    })),
-            )
+            .child({
+                let color: gpui_kit::Hsla = if !enabled {
+                    // Translucent so disabled icons stay readable on both the
+                    // solid bar and frosted (bright image) regions.
+                    gpui_kit::hsla(0.0, 0.0, 1.0, 0.30)
+                } else if active {
+                    rgb(0xFFFFFF).into()
+                } else {
+                    rgb(0xF2F1F0).into()
+                };
+                Icon::new(icon).size(px(icon_size)).text_color(color)
+            })
             .into_any_element()
     }
 
@@ -133,14 +129,14 @@ impl Viewer {
                 if close {
                     style.bg(rgb(0xC42B1C))
                 } else {
-                    style.bg(rgb(0x2E2E2E))
+                    style.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.07))
                 }
             })
             .active(move |style| {
                 if close {
                     style.bg(rgb(0xB0291C))
                 } else {
-                    style.bg(rgb(0x3C3C3C))
+                    style.bg(gpui_kit::hsla(0.0, 0.0, 1.0, 0.12))
                 }
             })
             .child(
@@ -239,8 +235,11 @@ impl Viewer {
     }
 }
 
-/// Backdrop of an overlay toolbar. Without `frost` (image still loading) it
-/// falls back to a plain translucent dark tint.
+/// Frosted pixels of an overlay toolbar. The toolbar itself keeps its normal
+/// solid background; this layer draws the pre-tinted blurred image copy only
+/// where the image has visible (non-transparent) pixels behind the bar. Areas
+/// without image pixels and transparent image padding therefore keep the
+/// solid toolbar colour instead of changing colour with the whole bar.
 fn frosted_backdrop(frost: Option<&BarFrost>, bar_top: f32, bar_height: f32) -> AnyElement {
     let mut layer = div()
         .absolute()
@@ -248,8 +247,7 @@ fn frosted_backdrop(frost: Option<&BarFrost>, bar_top: f32, bar_height: f32) -> 
         .top(px(0.))
         .right(px(0.))
         .h(px(bar_height))
-        .overflow_hidden()
-        .bg(gpui_kit::hsla(0.0, 0.0, 0.07, 0.72));
+        .overflow_hidden();
     if let Some(frost) = frost {
         let mut clip = div()
             .absolute()
@@ -268,15 +266,7 @@ fn frosted_backdrop(frost: Option<&BarFrost>, bar_top: f32, bar_height: f32) -> 
                     .h(px(layer_data.height)),
             );
         }
-        layer = layer.child(clip).child(
-            div()
-                .absolute()
-                .left(px(0.))
-                .top(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.08, 0.66)),
-        );
+        layer = layer.child(clip);
     }
     layer.into_any_element()
 }
@@ -288,29 +278,5 @@ fn separator() -> AnyElement {
         .mx(px(10.))
         .flex_shrink_0()
         .bg(rgb(SEP))
-        .into_any_element()
-}
-
-fn info_row(label: &'static str, value: String) -> AnyElement {
-    div()
-        .flex()
-        .items_start()
-        .gap(px(12.))
-        .child(
-            div()
-                .w(px(46.))
-                .flex_shrink_0()
-                .text_size(px(12.5))
-                .text_color(rgb(0x989796))
-                .child(label),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .text_size(px(13.))
-                .text_color(rgb(0xE4E3E2))
-                .child(value),
-        )
         .into_any_element()
 }

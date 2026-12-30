@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-    构建 View（release）并打成可分发的 zip 包。
+    构建 View（release），打成便携 zip 包，并在找到 Inno Setup 时生成安装包。
 
 .DESCRIPTION
     输出：
-      dist\View-v<版本>-windows-x64.zip
+      dist\View-v<版本>-windows-x64.zip                   便携版（view.exe + README.md）
       dist\View-v<版本>-windows-x64.zip.sha256
-    zip 内包含 view.exe 与 README.md。
+      dist\View-v<版本>-windows-x64-setup.exe             安装包（需要 Inno Setup 6）
+      dist\View-v<版本>-windows-x64-setup.exe.sha256
 
 .PARAMETER Version
     覆盖版本标签；默认读取 Cargo.toml [package] 的 version。
@@ -17,19 +18,63 @@
 .PARAMETER SkipBuild
     不重新编译，直接复用已有的 target\release\view.exe。
 
+.PARAMETER Iscc
+    ISCC.exe 路径；默认自动在 PATH 和常见安装目录（含当前用户安装）中查找。
+
+.PARAMETER SkipInstaller
+    只生成 zip 便携包，不生成安装包。
+
 .EXAMPLE
     .\scripts\package.ps1
     .\scripts\package.ps1 -Version 0.2.0
+    .\scripts\package.ps1 -SkipBuild -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 #>
 [CmdletBinding()]
 param(
     [string]$Version,
+    [string]$Iscc,
     [switch]$Online,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SkipInstaller
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+
+function Find-Iscc {
+    param([string]$Explicit)
+    if ($Explicit) {
+        if (Test-Path -LiteralPath $Explicit) { return (Resolve-Path -LiteralPath $Explicit).Path }
+        $cmd = Get-Command $Explicit -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+        throw "找不到指定的 ISCC：$Explicit"
+    }
+    $cmd = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @()
+    if ($env:LOCALAPPDATA) { $candidates += Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe' }
+    if (${env:ProgramFiles(x86)}) { $candidates += Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+    if ($env:ProgramFiles) { $candidates += Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe' }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate) { return $candidate }
+    }
+    return $null
+}
+
+function Invoke-Native {
+    # Cargo / ISCC 会向 stderr 写进度；临时放宽 ErrorActionPreference，
+    # 只依据退出码判断成败，避免宿主重定向 stderr 时误中断脚本。
+    param([scriptblock]$Command)
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Command 2>&1 | Out-Host
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+}
+
 Push-Location $root
 try {
     if (-not $Version) {
@@ -42,25 +87,16 @@ try {
     Write-Host "==> 打包 View v$Version" -ForegroundColor Cyan
 
     if (-not $SkipBuild) {
-        # Cargo 把进度写到 stderr；临时放宽 ErrorActionPreference，只依据
-        # $LASTEXITCODE 判断构建是否成功（避免宿主重定向 stderr 时误中断）。
-        $previousErrorAction = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            if ($Online) {
-                Write-Host '==> cargo build --release --locked'
-                & cargo build --release --locked
-            } else {
-                Write-Host '==> cargo build --release --locked --offline'
-                & cargo build --release --locked --offline
-                if ($LASTEXITCODE -ne 0) {
-                    Write-Host '离线构建失败，改为联网构建：cargo build --release --locked' -ForegroundColor Yellow
-                    & cargo build --release --locked
-                }
+        if ($Online) {
+            Write-Host '==> cargo build --release --locked'
+            $buildExit = Invoke-Native { cargo build --release --locked }
+        } else {
+            Write-Host '==> cargo build --release --locked --offline'
+            $buildExit = Invoke-Native { cargo build --release --locked --offline }
+            if ($buildExit -ne 0) {
+                Write-Host '离线构建失败，改为联网构建：cargo build --release --locked' -ForegroundColor Yellow
+                $buildExit = Invoke-Native { cargo build --release --locked }
             }
-            $buildExit = $LASTEXITCODE
-        } finally {
-            $ErrorActionPreference = $previousErrorAction
         }
         if ($buildExit -ne 0) {
             throw "cargo build 失败（exit code $buildExit）"
@@ -74,6 +110,9 @@ try {
 
     $name = "View-v$Version-windows-x64"
     $dist = Join-Path $root 'dist'
+    if (-not (Test-Path $dist)) { New-Item -ItemType Directory -Force -Path $dist | Out-Null }
+
+    # --- 便携 zip -----------------------------------------------------------
     $stage = Join-Path $dist $name
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -89,10 +128,41 @@ try {
     [System.IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n")
     $size = [math]::Round((Get-Item $zip).Length / 1MB, 2)
 
+    # --- Inno Setup 安装包 --------------------------------------------------
+    $setup = $null
+    if (-not $SkipInstaller) {
+        $isccExe = Find-Iscc -Explicit $Iscc
+        if (-not $isccExe) {
+            Write-Warning '未找到 Inno Setup（ISCC.exe），跳过安装包生成。可安装 Inno Setup 6，或用 -Iscc 指定 ISCC.exe；不需要安装包时可加 -SkipInstaller。'
+        } else {
+            $iss = Join-Path $root 'installer\View.iss'
+            if (-not (Test-Path $iss)) { throw "找不到安装脚本：$iss" }
+            $setupName = "$name-setup"
+            $setup = Join-Path $dist "$setupName.exe"
+            if (Test-Path $setup) { Remove-Item $setup -Force }
+            Write-Host "==> 生成安装包（$isccExe）"
+            $isccExit = Invoke-Native { & $isccExe "/DAppVersion=$Version" $iss }
+            if ($isccExit -ne 0) {
+                throw "ISCC 编译安装包失败（exit code $isccExit）"
+            }
+            if (-not (Test-Path $setup)) {
+                throw "ISCC 未生成预期的安装包：$setup"
+            }
+            $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            [System.IO.File]::WriteAllText("$setup.sha256", "$setupHash  $setupName.exe`n")
+            $setupSize = [math]::Round((Get-Item $setup).Length / 1MB, 2)
+        }
+    }
+
     Write-Host ''
     Write-Host "打包完成：$zip（$size MB）" -ForegroundColor Green
     Write-Host "SHA-256：$hash"
     Write-Host "校验文件：$zip.sha256"
+    if ($setup) {
+        Write-Host "安装包：$setup（$setupSize MB）" -ForegroundColor Green
+        Write-Host "SHA-256：$setupHash"
+        Write-Host "校验文件：$setup.sha256"
+    }
 } finally {
     Pop-Location
 }

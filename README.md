@@ -6,7 +6,7 @@
 
 | | |
 | --- | --- |
-| ![常规看图](docs/screenshots/01-main.png) 常规看图：适应窗口（74%），实心工具栏 | ![放大后的磨砂透明工具栏](docs/screenshots/02-frosted-zoom.png) 放大后（144%）顶栏 / 底栏变为悬浮磨砂玻璃，图片延伸到栏下 |
+| ![常规看图](docs/screenshots/01-main.png) 常规看图：适应窗口（74%），实心工具栏 | ![放大后的磨砂透明工具栏](docs/screenshots/02-frosted-zoom.png) 放大后（144%）图片延伸到顶栏 / 底栏下方，工具栏变为悬浮磨砂玻璃 |
 | ![缩放下拉菜单](docs/screenshots/03-zoom-menu.png) 缩放下拉菜单：适应窗口 + 25%–800%，与长条模式统一 | ![底部缩略图条](docs/screenshots/04-thumbnails.png) 底部缩略图条（整个文件夹懒加载缩略图） |
 | ![长条阅读](docs/screenshots/05-long-strip.png) 长条阅读：当前文件夹连成一条，适合画布宽度（64%） | ![长条阅读缩小总览](docs/screenshots/06-long-strip-overview.png) 长条阅读可缩小到 10%，页面变窄居中、一眼看到多张 |
 | ![全屏工具栏](docs/screenshots/07-fullscreen.png) 全屏：鼠标移到顶部或底部边缘，顶栏与底栏以磨砂效果一起滑出（右上角退出全屏） | |
@@ -21,6 +21,21 @@ cargo run --offline -- "E:\图片\photo.png"
 
 也可以不带参数启动，然后点击「打开方式 → 打开图片…」、空状态里的「打开图片」按钮，或把图片 / 文件夹拖进窗口。
 
+## 安装与默认打开方式
+
+在 [Releases](https://github.com/tangxiaoqi-tangxiao/View/releases) 下载并运行 `View-v<版本>-windows-x64-setup.exe`（默认仅当前用户安装，无需管理员权限；也可以选择为所有用户安装）。安装界面会自动跟随 Windows 显示语言：简体中文系统显示中文，其他语言显示 English，不弹语言选择框。
+
+安装后即可把 View 设为图片的永久默认打开程序：
+
+1. 右键任意图片 → **打开方式** → **选择其他应用** → **View** → 点击 **始终使用此应用打开 .xxx 文件**（Windows 11 上为「始终」按钮）；之后双击该类型图片就会直接用 View 打开。
+2. 或打开 **设置 → 应用 → 默认应用 → 按文件类型选择默认值**，把对应扩展名改为 **View**。
+
+安装器会把 View 注册为以下图片类型的处理程序，并出现在「打开方式」和默认应用列表中：
+
+`.png` `.jpg` `.jpeg` `.gif` `.webp` `.bmp` `.ico` `.tif` `.tiff` `.svg`
+
+安装器**不会擅自修改当前的默认程序**，用哪个程序打开始终由你在 Windows 中确认；卸载 View 时会自动清理这些注册项、开始菜单快捷方式和安装目录。安装包源码在 `installer\View.iss`（Inno Setup 6），简体中文语言文件为 `installer\ChineseSimplified.isl`。
+
 ## 打包 / 发布
 
 **本地一键打包（Windows）**：
@@ -33,15 +48,18 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 
 `scripts\package.ps1` 会以 Release 模式构建（先尝试 `cargo build --release --locked --offline`，离线失败时自动改为联网构建），把 `target\release\view.exe` 和 `README.md` 打进 `dist\View-v<版本>-windows-x64.zip`，同时生成 `dist\View-v<版本>-windows-x64.zip.sha256` 校验文件并打印 SHA-256。
 
-- 版本号默认取 `Cargo.toml` 的 `[package] version`，可用 `-Version 0.2.0` 覆盖（只影响包名/标签）
+如果本机装有 **Inno Setup 6**（自动查找 PATH、`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`、`Program Files (x86)\Inno Setup 6\ISCC.exe`），还会用 `installer\View.iss` 生成安装包 `dist\View-v<版本>-windows-x64-setup.exe` 及 `.sha256`；找不到时只跳过安装包并给出提示。
+
+- 版本号默认取 `Cargo.toml` 的 `[package] version`，可用 `-Version 0.2.0` 覆盖（影响包名、安装包版本和标签）
 - `-SkipBuild`：不重新编译，直接用已有的 `target\release\view.exe`
 - `-Online`：跳过离线尝试，直接联网构建（CI 使用）
+- `-Iscc <路径>`：手动指定 `ISCC.exe`；`-SkipInstaller`：只打 zip，不生成安装包
 - `dist/` 已加入 `.gitignore`，打包产物不会进入版本库
 - 发版时记得同步 `Cargo.toml` 和 `assets/app.rc` 里的版本号（exe 的文件属性 VERSIONINFO 来自 `app.rc`）
 
 **GitHub Actions 自动打包**（`.github/workflows/package.yml`）：
 
-- 推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）：在 `windows-latest` 上自动构建 Release、生成 zip 和 `.sha256`，上传为 Actions artifact，并自动创建附带这两个文件的 GitHub Release；
+- 推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）：在 `windows-latest` 上自动安装 Inno Setup 并构建 Release，生成便携 zip、安装包及各自的 `.sha256`，上传为 Actions artifact，并自动创建附带这些文件的 GitHub Release；
 - 在 Actions 页面手动触发 `workflow_dispatch`（可填版本标签）：只构建并上传 artifact，不创建 Release。
 
 ## 项目结构
@@ -51,7 +69,8 @@ image-viewer/
 ├─ Cargo.toml / Cargo.lock  依赖与锁定版本（resvg、image、gpui-kit）
 ├─ build.rs                 Windows 图标 / VERSIONINFO 资源嵌入（embed-resource）
 ├─ package.cmd              本地一键打包入口（调用 scripts\package.ps1）
-├─ scripts/package.ps1      Release 构建 + 生成 dist\View-v<版本>-windows-x64.zip 与 .sha256
+├─ scripts/package.ps1      Release 构建 + 生成便携 zip / Inno 安装包与各自的 .sha256
+├─ installer/View.iss       Inno Setup 6 安装脚本：安装 exe、注册图片打开方式（Open with / 默认应用）、卸载清理
 ├─ .github/workflows/package.yml  打 v* 标签时自动构建并发布 GitHub Release
 ├─ docs/screenshots/        README 效果图
 ├─ assets/                  图标源文件与 icon.ico / icon.png / app.rc
@@ -60,6 +79,7 @@ image-viewer/
    ├─ theme.rs              布局常量、配色常量、自绘「编辑」图标 SVG
    ├─ model.rs              菜单 / 编辑 / 缓存条目等数据结构（MenuKind、EditOp、ImageEntry、StripEntry 等）
    ├─ geometry.rs           与 UI 无关的纯计算：锚点缩放、长条排版偏移、滚动条轨道、缓动
+   ├─ window_state.rs       窗口状态持久化：记住大小 / 位置 / 最大化，启动时按现有显示器校验后恢复
    ├─ imaging.rs            解码与图像处理：位图 / 动图 / BMP / SVG 光栅化、显示代理、长条分块、旋转翻转、打印、窗口图标
    ├─ viewer/
    │  ├─ mod.rs             Viewer 状态与构造、子模块声明
@@ -84,10 +104,11 @@ image-viewer/
 
 ## 功能
 
+- **窗口状态记忆**：自动保存窗口的大小、位置和最大化状态到 `%APPDATA%\View\window-state.txt`，下次启动恢复；如果上次所在显示器已断开或分辨率变小，会自动把窗口移回主屏可见区域并限制在工作区内；全屏（F11）状态不会带到下次启动
 - 顶部：编辑（旋转 / 翻转 / 另存为 / 重置）、旋转、删除、打印、复制路径、更多菜单、居中文件名、打开方式菜单、最小化 / 最大化 / 关闭
 - 图片区域：滚轮缩放（以光标为锚点，zoom to cursor：指针下的像素在缩放时保持不动）、触控板捏合同样围绕指针缩放、双击在「适应窗口」与「实际大小」之间切换（放大时也以双击位置为锚点）、拖拽平移、拖放打开
 - 缩放按钮 / 滑杆 / 菜单以画布中心为锚点
-- **磨砂透明工具栏**：图片放大时（单张看图缩放到适应窗口以上，或进入长条阅读后），画布铺满整个窗口并延伸到工具栏下方，顶部和底部工具栏变成悬浮的磨砂玻璃效果——工具栏区域显示其背后图片内容的模糊副本（每张图解码时顺便生成的 48px 微型模糊图按原位置等比拉伸）叠加半透明深色蒙层，按钮/胶囊也换成半透明底色；回到适应窗口时恢复原样。打开底部缩略图条时工具栏保持不透明布局。
+- **磨砂透明工具栏**：窗口模式下画布始终铺满整个窗口（只有打开底部缩略图条时画布位于顶栏与缩略图条之间），图片在工具栏下方自然缩放、移动，**没有任何布局或样式切换过程**。工具栏始终保留实心背景色，只有当前图片**可见像素真正位于工具栏下方**的区域才显示磨砂玻璃效果（该图解码时生成的 48px 微型模糊图按原位置等比拉伸并预先调暗、保留 alpha，直接叠在实心栏底色上）：图片放大或拖动经过工具栏时，磨砂区域随可见像素连续地出现、扩大或缩小，SVG / 透明 PNG 的透明留白不产生任何效果；工具栏按钮和胶囊在所有缩放下保持同一套实心配色。长条阅读也使用同一套逐像素磨砂。打开底部缩略图条时工具栏为实心布局。
 - **全屏工具栏**：按 `F11` 进入全屏后画布铺满整个屏幕、默认不显示工具栏；鼠标移到**顶部边缘或底部边缘**（任一触发）时，顶部工具栏（编辑、旋转、删除、打印、复制路径、更多、打开方式、文件名）和底部工具栏（缩略图条、幻灯片、长条阅读、信息、缩放控制）**一起**以悬浮磨砂效果滑出；顶部工具栏右上角是**退出全屏**按钮（向内收拢的双箭头图标，悬停提示「退出全屏 F11」），点击即可返回窗口模式；全屏时底栏不再重复放全屏按钮；鼠标回到画布中间时两栏一起自动隐藏。全屏下的工具栏始终是悬浮在图片之上的磨砂半透明样式（不论图片是否放大），并隐藏了最小化 / 最大化 / 关闭按钮，标题不再承担拖动窗口的作用；菜单在工具栏显示时可正常展开，菜单打开期间工具栏保持显示；信息面板也可以在全屏中打开（画布自动让出右侧宽度）。
 - 底部：缩略图条、幻灯片放映、长条阅读、格式 / 尺寸 / 大小、信息面板、适应窗口、缩放下拉、缩放滑杆、全屏（全屏时该按钮移到顶部工具栏右上角）
 - **长条阅读（整个文件夹连续滚动）**：默认仍是普通单张看图；按 `L`、点底栏长条阅读按钮或「更多 → 长条阅读」进入后，把当前文件夹里的所有图片按文件名顺序从上到下连成一条长页面，每张统一按页面宽度（默认适合画布宽度，可用宽度控制缩放）显示，相邻图片之间留 8px 深色间距，在同一个界面里像网页一样连续上下滚动，不会一张一张切换。标题固定显示「文件夹名 · 长条阅读 · 共 N 张」，滚动时不变；底栏显示「长条阅读 · 共 N 张图片」。

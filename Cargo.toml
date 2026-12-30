@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 gpui-kit = "1.0.0"
+jiff = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 # SVG rasterization (vector → RGBA). Same version/features GPUI already pulls
 # in for its icons, so this adds no new crates to the offline build.
@@ -20,4 +21,3 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
-

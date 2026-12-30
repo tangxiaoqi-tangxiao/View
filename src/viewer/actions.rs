@@ -145,16 +145,15 @@ impl Viewer {
         self.edit_token += 1;
         let token = self.edit_token;
         let dst = temp_path_for(&src, &ops);
+        let proxy = self.images.get(&src).and_then(|entry| entry.base.clone());
         self.editing = true;
         self.menu = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let dst_for_job = dst.clone();
-            let src_for_job = src.clone();
             let ops_for_job = ops.clone();
             let result = cx
                 .background_spawn(async move {
-                    render_ops_to_file(&src_for_job, &ops_for_job, &dst_for_job)
+                    edit_preview(&src, proxy.as_deref(), &ops_for_job, BASE_MAX_EDGE, true)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -163,15 +162,22 @@ impl Viewer {
                 }
                 this.editing = false;
                 match result {
-                    Ok(()) => {
-                        this.ensure_image(&dst, ImgLevel::Base, cx);
+                    Ok((base, blur)) => {
+                        let entry = this.images.entry(dst.clone()).or_default();
+                        entry.base = Some(base);
+                        entry.blur = blur;
+                        this.displayed_ops = ops;
                         this.display_path = Some(dst);
                         this.zoom = None;
                         this.pan_x = 0.0;
                         this.pan_y = 0.0;
                     }
                     Err(err) => {
-                        this.ops.pop();
+                        this.ops = if this.display_path.is_some() {
+                            this.displayed_ops.clone()
+                        } else {
+                            Vec::new()
+                        };
                         this.show_toast(format!("处理失败：{err}"), cx);
                     }
                 }
