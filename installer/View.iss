@@ -1,7 +1,7 @@
 ; Inno Setup script for View.
 ;
 ; Build with:
-;   ISCC.exe /DAppVersion=0.1.1 installer\View.iss
+;   ISCC.exe /DAppVersion=0.1.2 installer\View.iss
 ;
 ; The installer copies view.exe into a stable location and registers View as an
 ; image handler, so after installation the user can right-click an image ->
@@ -9,7 +9,7 @@
 ; default handlers itself; that choice is left to the user in Windows.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.1.2"
 #endif
 
 #define AppName "View"
