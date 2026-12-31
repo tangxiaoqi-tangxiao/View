@@ -41,6 +41,16 @@ impl Viewer {
     }
 
     pub(super) fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let snapshot = crate::folder_order::snapshot(&path);
+        self.open_with_snapshot(path, snapshot, cx);
+    }
+
+    pub(super) fn open_with_snapshot(
+        &mut self,
+        path: PathBuf,
+        snapshot: Option<Vec<PathBuf>>,
+        cx: &mut Context<Self>,
+    ) {
         if read_oriented_dimensions(&path).is_err() {
             self.files.clear();
             self.index = 0;
@@ -55,22 +65,20 @@ impl Viewer {
         }
 
         let dir = path.parent().unwrap_or(Path::new("."));
-        let mut files: Vec<PathBuf> = fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|p| {
-                p.is_file()
-                    && p.extension()
-                        .and_then(|ext| ext.to_str())
-                        .is_some_and(is_image)
-            })
-            .collect();
-        files.sort_by_key(|p| {
-            p.file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default()
+        let mut files: Vec<PathBuf> = snapshot.unwrap_or_else(|| {
+            let files: Vec<PathBuf> = fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(is_image)
+                })
+                .collect();
+            files
         });
         let index = files
             .iter()

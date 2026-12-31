@@ -116,7 +116,8 @@ fn strip_index_tracks_page_under_strip_coordinate() {
 #[test]
 fn tall_image_is_sliced_into_tiles_and_resized() {
     // 400 x 5000 original; requesting 200px wide gives 200 x 2500, which
-    // is split into three tiles of at most 1024 rows (1024 + 1024 + 452).
+    // is split into tiles of at most STRIP_TILE_MAX_H (512) rows:
+    // 512 + 512 + 512 + 512 + 452.
     let path = std::env::temp_dir().join(format!("kettu-strip-test-{}.png", std::process::id()));
     let img = image::RgbaImage::from_pixel(400, 5000, image::Rgba([0x10, 0x20, 0x30, 0xFF]));
     img.save(&path).unwrap();
@@ -124,7 +125,7 @@ fn tall_image_is_sliced_into_tiles_and_resized() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(decoded.decoded_w, 200);
     let tiles = decoded.tiles;
-    assert_eq!(tiles.len(), 3);
+    assert_eq!(tiles.len(), 5);
     let sizes: Vec<(i32, i32)> = tiles
         .iter()
         .map(|tile| {
@@ -132,11 +133,15 @@ fn tall_image_is_sliced_into_tiles_and_resized() {
             (size.width.0, size.height.0)
         })
         .collect();
-    // A tiny blurred copy is produced in the same job for frosted toolbars.
+    // A tiny blurred copy is produced in the same job for frosted toolbars
+    // (with a 1px transparent-safe padding around it for edge bleed).
     let blur = decoded.blur.expect("strip blur proxy");
     let blur_size = blur.size(0);
-    assert!(blur_size.width.0 <= 48 && blur_size.height.0 <= 48);
-    assert_eq!(sizes, vec![(200, 1024), (200, 1024), (200, 452)]);
+    assert!(blur_size.width.0 <= 50 && blur_size.height.0 <= 50);
+    assert_eq!(
+        sizes,
+        vec![(200, 512), (200, 512), (200, 512), (200, 512), (200, 452)]
+    );
     // GPUI expects BGRA; source RGBA (0x10, 0x20, 0x30, 0xFF) becomes
     // [0x30, 0x20, 0x10, 0xFF] in every tile.
     for tile in &tiles {
@@ -153,8 +158,14 @@ fn narrow_original_is_not_upscaled_in_strip_tiles() {
     let decoded = decode_strip_tiles(&path, 512).unwrap();
     let _ = std::fs::remove_file(&path);
     assert_eq!(decoded.decoded_w, 120);
-    assert_eq!(decoded.tiles.len(), 1);
-    assert_eq!(decoded.tiles[0].size(0).height.0, 600);
+    // 600 rows split into two tiles at the 512-row tile limit.
+    assert_eq!(decoded.tiles.len(), 2);
+    let heights: Vec<i32> = decoded
+        .tiles
+        .iter()
+        .map(|tile| tile.size(0).height.0)
+        .collect();
+    assert_eq!(heights, vec![512, 88]);
 }
 
 #[test]
@@ -252,7 +263,7 @@ fn svg_files_are_rasterized_with_intrinsic_size_and_aspect() {
     assert_eq!(strip.tiles[0].size(0).height.0, 150);
     let blur = strip.blur.expect("strip blur proxy");
     let blur_size = blur.size(0);
-    assert!(blur_size.width.0 <= 48 && blur_size.height.0 <= 48);
+    assert!(blur_size.width.0 <= 50 && blur_size.height.0 <= 50);
 
     // Tiles are BGRA: the middle of the circle is blue, the corner is red.
     let bytes = strip.tiles[0].as_bytes(0).unwrap();
@@ -432,5 +443,77 @@ fn window_state_does_not_restore_fullscreen() {
     assert_eq!(
         (maximized.x, maximized.y, maximized.width, maximized.height),
         (10.0, 20.0, 1000.0, 700.0)
+    );
+}
+
+#[test]
+fn file_manager_view_sort_uses_folder_memory_then_default() {
+    use crate::folder_order::arke::{SortColumn, resolve_view_sort};
+    use std::path::Path;
+
+    let views = r#"{
+        "version": 1,
+        "folders": [
+            { "path": "C:\\Users\\tangx\\Downloads", "view": "details", "sort_by": "modified", "descending": true },
+            { "path": "C:\\Users\\tangx\\Pictures\\Screenshots", "view": "icons", "sort_by": "modified", "descending": true, "then_by": [ { "sort_by": "size", "descending": false } ] },
+            { "path": "C:\\Users\\tangx\\Pictures", "sort_by": "name", "descending": true, "subfolders": true }
+        ]
+    }"#;
+    let settings = r#"{ "sort_by": "name", "sort_descending": false }"#;
+
+    let downloads = resolve_view_sort(views, settings, Path::new(r"C:\Users\tangx\Downloads"))
+        .expect("remembered view");
+    assert_eq!(downloads.primary.column, SortColumn::Modified);
+    assert!(downloads.primary.descending);
+    assert!(downloads.then.is_empty());
+
+    // Case and trailing separators do not matter.
+    let exact = resolve_view_sort(
+        views,
+        settings,
+        Path::new(r"c:\users\tangx\pictures\screenshots\"),
+    )
+    .expect("remembered view");
+    assert_eq!(exact.primary.column, SortColumn::Modified);
+    assert_eq!(exact.then.len(), 1);
+    assert_eq!(exact.then[0].column, SortColumn::Size);
+
+    // A subfolder of a folder with "apply to subfolders" inherits its sort.
+    let inherited = resolve_view_sort(views, settings, Path::new(r"C:\Users\tangx\Pictures\2026"))
+        .expect("inherited view");
+    assert_eq!(inherited.primary.column, SortColumn::Name);
+    assert!(inherited.primary.descending);
+
+    // A folder Arke has no remembered view for uses Arke's default sort.
+    let fallback =
+        resolve_view_sort(views, settings, Path::new(r"D:\new-folder")).expect("default view");
+    assert_eq!(fallback.primary.column, SortColumn::Name);
+    assert!(!fallback.primary.descending);
+}
+
+#[test]
+fn file_manager_name_sort_is_natural() {
+    use crate::folder_order::arke::{SortColumn, SortKey, ViewSort, sort_files};
+    use std::path::PathBuf;
+
+    let mut files: Vec<PathBuf> = ["10.png", "2.png", "a10.png", "1.png", "a2.png", "a1.png"]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    let sort = ViewSort {
+        primary: SortKey {
+            column: SortColumn::Name,
+            descending: false,
+        },
+        then: Vec::new(),
+    };
+    sort_files(&mut files, &sort);
+    let names: Vec<String> = files
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["1.png", "2.png", "10.png", "a1.png", "a2.png", "a10.png"]
     );
 }

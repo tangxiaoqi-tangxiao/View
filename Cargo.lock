@@ -7066,13 +7066,15 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "embed-resource",
  "gpui-kit",
  "image",
  "jiff 0.2.46",
  "resvg",
+ "serde_json",
+ "windows 0.62.2",
 ]
 
 [[package]]

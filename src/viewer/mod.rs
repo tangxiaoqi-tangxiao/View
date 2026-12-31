@@ -124,6 +124,7 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
         startup: Option<PathBuf>,
+        startup_order: Option<Vec<PathBuf>>,
     ) -> Self {
         let mut viewer = Self {
             focus_handle: cx.focus_handle(),
@@ -204,7 +205,7 @@ impl Viewer {
                     viewer.open(first, cx);
                 }
             } else if path.is_file() {
-                viewer.open(path, cx);
+                viewer.open_with_snapshot(path, startup_order, cx);
             } else {
                 viewer.error = Some(format!("找不到文件：{}", path.display()));
             }

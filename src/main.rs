@@ -3,6 +3,9 @@
 // or a file association. Debug builds keep the console for diagnostics.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod activation;
+mod folder_order;
 mod geometry;
 mod imaging;
 mod model;
@@ -21,6 +24,10 @@ use viewer::Viewer;
 
 fn main() {
     let startup = env::args_os().nth(1).map(PathBuf::from);
+    #[cfg(windows)]
+    let (startup, startup_order) = activation::startup(startup);
+    #[cfg(not(windows))]
+    let startup_order = startup.as_deref().and_then(folder_order::snapshot);
     // Restore the size, position and maximized state of the last session.
     let saved_window = window_state::load();
     gpui_kit::application()
@@ -30,6 +37,7 @@ fn main() {
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
             let window_bounds = window_state::initial_bounds(saved_window, cx);
             let startup_path = startup.clone();
+            let startup_order = startup_order.clone();
             gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(window_bounds),
@@ -47,7 +55,7 @@ fn main() {
                 },
                 cx,
                 move |window, cx| {
-                    let viewer = cx.new(|cx| Viewer::new(window, cx, startup_path.clone()));
+                    let viewer = cx.new(|cx| Viewer::new(window, cx, startup_path, startup_order));
                     let focus = viewer.read(cx).focus_handle.clone();
                     window.focus(&focus, cx);
                     viewer

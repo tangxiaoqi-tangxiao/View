@@ -50,9 +50,13 @@ jobs:
           }
           $zip = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
           $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          $msix = Get-ChildItem dist -Filter '*.msix' | Select-Object -First 1
+          if (-not $zip) { throw 'Portable zip was not produced' }
           if (-not $setup) { throw 'Installer was not produced' }
+          if (-not $msix) { throw 'MSIX was not produced' }
           "zip=$($zip.FullName)" >> $env:GITHUB_OUTPUT
           "setup=$($setup.FullName)" >> $env:GITHUB_OUTPUT
+          "msix=$($msix.FullName)" >> $env:GITHUB_OUTPUT
           "name=$($zip.BaseName)" >> $env:GITHUB_OUTPUT
 
       - name: Upload artifact
@@ -62,6 +66,7 @@ jobs:
           path: |
             dist/*.zip
             dist/*.exe
+            dist/*.msix
             dist/*.sha256
           if-no-files-found: error
 
@@ -73,6 +78,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $zip = "${{ steps.package.outputs.zip }}"
           $setup = "${{ steps.package.outputs.setup }}"
+          $msix = "${{ steps.package.outputs.msix }}"
           # The workspace is a source archive without .git, so tell gh which
           # repository to use explicitly instead of relying on git remotes.
-          gh release create $tag $zip "$zip.sha256" $setup "$setup.sha256" --repo "${{ github.repository }}" --title "View $tag" --generate-notes
+          gh release create $tag $zip "$zip.sha256" $setup "$setup.sha256" $msix "$msix.sha256" --repo "${{ github.repository }}" --title "View $tag" --generate-notes

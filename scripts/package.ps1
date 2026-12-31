@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    构建 View（release），打成便携 zip 包，并在找到 Inno Setup 时生成安装包。
+    构建 View（release），打成便携 zip 包，并在找到 Inno Setup / Windows SDK 时生成安装包与 MSIX。
 
 .DESCRIPTION
     输出：
@@ -8,6 +8,10 @@
       dist\View-v<版本>-windows-x64.zip.sha256
       dist\View-v<版本>-windows-x64-setup.exe             安装包（需要 Inno Setup 6）
       dist\View-v<版本>-windows-x64-setup.exe.sha256
+      dist\View-v<版本>-windows-x64-unsigned.msix         MSIX 应用包（需要 Windows SDK MakeAppx.exe）
+      dist\View-v<版本>-windows-x64-unsigned.msix.sha256
+      dist\View-v<版本>-windows-x64.msix                  已签名 MSIX（传入 -CertificateThumbprint）
+      dist\View-v<版本>-windows-x64.msix.sha256
 
 .PARAMETER Version
     覆盖版本标签；默认读取 Cargo.toml [package] 的 version。
@@ -22,12 +26,19 @@
     ISCC.exe 路径；默认自动在 PATH 和常见安装目录（含当前用户安装）中查找。
 
 .PARAMETER SkipInstaller
-    只生成 zip 便携包，不生成安装包。
+    不生成 Inno 安装包。
+
+.PARAMETER SkipMsix
+    不生成 MSIX 应用包。
+
+.PARAMETER CertificateThumbprint
+    用于给 MSIX 签名的当前用户代码签名证书指纹（40 位十六进制）；不传则生成未签名包。
 
 .EXAMPLE
     .\scripts\package.ps1
     .\scripts\package.ps1 -Version 0.2.0
     .\scripts\package.ps1 -SkipBuild -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+    .\scripts\package.ps1 -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567
 #>
 [CmdletBinding()]
 param(
@@ -35,7 +46,9 @@ param(
     [string]$Iscc,
     [switch]$Online,
     [switch]$SkipBuild,
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [switch]$SkipMsix,
+    [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$CertificateThumbprint
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +71,19 @@ function Find-Iscc {
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate) { return $candidate }
     }
+    return $null
+}
+
+function Find-MakeAppx {
+    try {
+        $kits = Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' KitsRoot10 -ErrorAction Stop
+    } catch {
+        return $null
+    }
+    if (-not $kits) { return $null }
+    $packer = Get-ChildItem (Join-Path $kits 'bin\*\x64\makeappx.exe') -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if ($packer) { return $packer.FullName }
     return $null
 }
 
@@ -154,6 +180,26 @@ try {
         }
     }
 
+    # --- MSIX 应用包 --------------------------------------------------------
+    $msix = $null
+    if (-not $SkipMsix) {
+        if (-not (Find-MakeAppx)) {
+            Write-Warning '未找到 Windows SDK（makeappx.exe），跳过 MSIX 生成。可安装 Windows SDK，或去掉 -SkipMsix；不需要 MSIX 时可加 -SkipMsix。'
+        } else {
+            $msixScript = Join-Path $root 'scripts\msix.ps1'
+            if (-not (Test-Path $msixScript)) { throw "找不到 MSIX 打包脚本：$msixScript" }
+            Write-Host '==> 生成 MSIX 应用包'
+            $msixArgs = @{ SkipBuild = $true; Version = $Version }
+            if ($CertificateThumbprint) { $msixArgs.CertificateThumbprint = $CertificateThumbprint }
+            & $msixScript @msixArgs
+            $msixName = if ($CertificateThumbprint) { "$name.msix" } else { "$name-unsigned.msix" }
+            $msix = Join-Path $dist $msixName
+            if (-not (Test-Path $msix)) { throw "MSIX 未生成预期的应用包：$msix" }
+            $msixHash = (Get-FileHash $msix -Algorithm SHA256).Hash.ToLowerInvariant()
+            $msixSize = [math]::Round((Get-Item $msix).Length / 1MB, 2)
+        }
+    }
+
     Write-Host ''
     Write-Host "打包完成：$zip（$size MB）" -ForegroundColor Green
     Write-Host "SHA-256：$hash"
@@ -162,6 +208,11 @@ try {
         Write-Host "安装包：$setup（$setupSize MB）" -ForegroundColor Green
         Write-Host "SHA-256：$setupHash"
         Write-Host "校验文件：$setup.sha256"
+    }
+    if ($msix) {
+        Write-Host "MSIX：$msix（$msixSize MB）" -ForegroundColor Green
+        Write-Host "SHA-256：$msixHash"
+        Write-Host "校验文件：$msix.sha256"
     }
 } finally {
     Pop-Location
