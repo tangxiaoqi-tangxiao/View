@@ -64,6 +64,7 @@ pub(crate) struct Viewer {
     // the canvas width. Nothing switches while scrolling.
     strip_mode: bool,
     strip_dims: Vec<Option<(u32, u32)>>,
+    strip_widest_page: u32,
     strip_dims_ready: bool,
     strip_dims_token: u64,
     strip_offsets: Vec<f32>,
@@ -161,6 +162,7 @@ impl Viewer {
             prefetch_token: 0,
             strip_mode: false,
             strip_dims: Vec::new(),
+            strip_widest_page: 0,
             strip_dims_ready: false,
             strip_dims_token: 0,
             strip_offsets: Vec::new(),

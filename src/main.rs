@@ -40,6 +40,10 @@ fn main() {
             let startup_order = startup_order.clone();
             gpui_kit::open_window(
                 WindowOptions {
+                    // Windows can route wheel input to View without activating
+                    // it. Keep scroll animation at the normal frame cadence
+                    // even when isolated wheel events do not count as high-rate input.
+                    inactive_frame_interval: None,
                     window_bounds: Some(window_bounds),
                     window_min_size: Some(size(
                         px(window_state::MIN_WIDTH),

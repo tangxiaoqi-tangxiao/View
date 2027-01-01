@@ -78,8 +78,8 @@ impl Viewer {
         // Request tile sets: pages currently on screen first, then look-ahead
         // pages below and above the viewport. The number of concurrent decodes
         // is bounded so worker threads never starve rendering.
-        let visible_lo = (scroll - 160.0).max(0.0);
-        let visible_hi = scroll + height + 160.0;
+        let visible_lo = scroll;
+        let visible_hi = scroll + height;
         let vis_start = self
             .strip_offsets
             .partition_point(|&offset| offset <= visible_lo)
@@ -98,8 +98,9 @@ impl Viewer {
             probe += 1;
         }
         let visible_requests = request_list.len();
+        request_list.sort_by_key(|&index| index.abs_diff(center_index));
         let ahead_hi = scroll + height * (1.0 + STRIP_PREFETCH_AHEAD_SCREENS) + 400.0;
-        let mut ahead = request_list.last().map(|&i| i + 1).unwrap_or(vis_start);
+        let mut ahead = probe;
         while ahead < count && self.strip_offsets[ahead] <= ahead_hi {
             request_list.push(ahead);
             ahead += 1;
@@ -116,6 +117,13 @@ impl Viewer {
             request_list.push(page);
             behind -= 1;
         }
+        // Keep the next page ready during continuous scrolling. Dragging the
+        // scrollbar can jump arbitrarily, so only decode visible pages then.
+        let moving_up = self.strip_scroll_target < scroll || self.strip_drag_velocity < 0.0;
+        request_list[visible_requests..].sort_by_key(|&index| {
+            let above = index < vis_start;
+            (above != moving_up, index.abs_diff(center_index))
+        });
         let mut pending_total = self
             .strip_tiles
             .values()
@@ -129,7 +137,7 @@ impl Viewer {
                 if pending_total >= STRIP_MAX_JOBS {
                     continue;
                 }
-            } else if pending_total >= STRIP_PREFETCH_JOBS {
+            } else if self.strip_bar_drag || pending_total > 0 {
                 continue;
             }
             let path = self.files[index].clone();
@@ -199,8 +207,8 @@ impl Viewer {
                             // Page coordinates currently visible on screen (with
                             // a small margin); off-screen tiles are not added to
                             // the element tree, so they are never uploaded.
-                            let view_min = -y - 240.0;
-                            let view_max = -y + height + 240.0;
+                            let view_min = -y - 48.0;
+                            let view_max = -y + height + 48.0;
                             let mut page = div()
                                 .absolute()
                                 .left(px(page_left))

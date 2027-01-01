@@ -82,6 +82,7 @@ impl Viewer {
         self.strip_layout_w = 0.0;
         self.strip_dims_ready = false;
         self.strip_dims.clear();
+        self.strip_widest_page = 0;
         self.strip_offsets.clear();
         self.strip_dims_token += 1;
         self.pan_x = 0.0;
@@ -103,6 +104,7 @@ impl Viewer {
     pub(super) fn begin_strip(&mut self, cx: &mut Context<Self>) {
         self.strip_dims_ready = false;
         self.strip_dims.clear();
+        self.strip_widest_page = 0;
         self.strip_offsets.clear();
         self.strip_total_h = 0.0;
         self.strip_layout_w = 0.0;
@@ -131,6 +133,7 @@ impl Viewer {
                 if this.strip_dims_token != token || !this.strip_mode {
                     return;
                 }
+                this.strip_widest_page = dims.iter().flatten().map(|&(w, _)| w).max().unwrap_or(0);
                 this.strip_dims = dims;
                 this.strip_dims_ready = true;
                 if this.index >= this.files.len() {
@@ -149,12 +152,7 @@ impl Viewer {
     /// widest one is the natural reference; usually every page has the same
     /// width, e.g. webtoon strips).
     pub(super) fn strip_ref_width(&self) -> f32 {
-        let widest = self
-            .strip_dims
-            .iter()
-            .filter_map(|dims| dims.map(|(w, _)| w))
-            .max()
-            .unwrap_or(0);
+        let widest = self.strip_widest_page;
         if widest > 0 {
             widest as f32
         } else {
@@ -620,6 +618,7 @@ impl Viewer {
         self.strip_mode = false;
         self.strip_dims_ready = false;
         self.strip_dims.clear();
+        self.strip_widest_page = 0;
         self.strip_offsets.clear();
         self.strip_dims_token += 1;
         self.strip_total_h = 0.0;

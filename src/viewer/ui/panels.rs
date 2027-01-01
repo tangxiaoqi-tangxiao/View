@@ -178,32 +178,48 @@ impl Viewer {
         let frost_width = (width - 2.).max(1.);
         let frost_height = (height - 2.).max(1.);
         let frost_rect = [left + 1., top + 1., frost_width, frost_height];
-        let backdrop = frost.and_then(|frost| {
-            let key = InfoFrostKey {
-                rect: frost_rect,
-                layers: frost
-                    .layers
-                    .iter()
-                    .map(|layer| {
-                        (
-                            layer.image.id.0,
-                            [layer.left, layer.top_window, layer.width, layer.height],
-                        )
-                    })
-                    .collect(),
-            };
-            if self
-                .info_frost_cache
-                .as_ref()
-                .is_none_or(|(cached, _)| *cached != key)
-            {
-                let [x, y, w, h] = frost_rect;
-                self.info_frost_cache = Some((key, info_frost(frost, x, y, w, h)));
-            }
+        // Reuse the last backdrop during scrolling. Sampling the blur on
+        // the UI thread would otherwise create a new atlas image each frame.
+        let moving = self.strip_mode
+            && (self.strip_last_tick.is_some() || self.strip_drag.is_some() || self.strip_bar_drag);
+        let backdrop = if moving {
             self.info_frost_cache
                 .as_ref()
+                .filter(|(key, _)| key.rect == frost_rect)
                 .and_then(|(_, image)| image.clone())
-        });
+        } else {
+            frost.and_then(|frost| {
+                let key = InfoFrostKey {
+                    rect: frost_rect,
+                    layers: frost
+                        .layers
+                        .iter()
+                        .map(|layer| {
+                            (
+                                layer.image.id.0,
+                                [layer.left, layer.top_window, layer.width, layer.height],
+                            )
+                        })
+                        .collect(),
+                };
+                if self
+                    .info_frost_cache
+                    .as_ref()
+                    .is_none_or(|(cached, _)| *cached != key)
+                {
+                    let [x, y, w, h] = frost_rect;
+                    let previous = self
+                        .info_frost_cache
+                        .replace((key, info_frost(frost, x, y, w, h)));
+                    if let Some((_, Some(image))) = previous {
+                        cx.drop_image(image, None);
+                    }
+                }
+                self.info_frost_cache
+                    .as_ref()
+                    .and_then(|(_, image)| image.clone())
+            })
+        };
         let solid = backdrop.is_none();
         div()
             .absolute()

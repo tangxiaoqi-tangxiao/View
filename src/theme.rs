@@ -31,8 +31,7 @@ pub(crate) const STRIP_TILE_MAX_H: u32 = 512;
 /// Maximum number of strip page decodes running at once. Visible pages get
 /// priority; only a couple of slots are used for look-ahead prefetching so the
 /// worker threads never starve rendering.
-pub(crate) const STRIP_MAX_JOBS: usize = 4;
-pub(crate) const STRIP_PREFETCH_JOBS: usize = 2;
+pub(crate) const STRIP_MAX_JOBS: usize = 2;
 /// How far ahead / behind the viewport strip pages are preloaded.
 pub(crate) const STRIP_PREFETCH_AHEAD_SCREENS: f32 = 2.2;
 pub(crate) const STRIP_PREFETCH_BEHIND_SCREENS: f32 = 1.2;

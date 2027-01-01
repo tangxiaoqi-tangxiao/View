@@ -364,11 +364,7 @@ pub(crate) fn decode_strip_tiles(path: &Path, bucket: u32) -> Result<StripDecode
     } else {
         decoded
     };
-    let mut rgba = resized.into_rgba8();
-    // GPUI textures are stored in BGRA order.
-    for pixel in rgba.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
+    let rgba = resized.into_rgba8();
     let (width, height) = (rgba.width(), rgba.height());
     let raw = rgba.as_raw();
     let row_bytes = width as usize * 4;
@@ -378,9 +374,13 @@ pub(crate) fn decode_strip_tiles(path: &Path, bucket: u32) -> Result<StripDecode
         let tile_h = (height - y).min(STRIP_TILE_MAX_H);
         let start = y as usize * row_bytes;
         let end = (y + tile_h) as usize * row_bytes;
-        let buffer: image::RgbaImage =
-            image::ImageBuffer::from_raw(width, tile_h, raw[start..end].to_vec())
-                .ok_or_else(|| "图块创建失败".to_string())?;
+        let mut pixels = raw[start..end].to_vec();
+        // Convert each tile to GPUI's BGRA order while its bytes are hot.
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let buffer: image::RgbaImage = image::ImageBuffer::from_raw(width, tile_h, pixels)
+            .ok_or_else(|| "图块创建失败".to_string())?;
         tiles.push(Arc::new(RenderImage::new([image::Frame::new(buffer)])));
         y += tile_h;
     }
